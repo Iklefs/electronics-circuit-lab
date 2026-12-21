@@ -1,39 +1,12 @@
 # 회로 실험실
 
-[회로 작업대](https://iklefs.github.io/electronics-circuit-lab/#bench) · [논리회로 작업대](https://iklefs.github.io/electronics-circuit-lab/#logic)
+## 주제
 
-## 논리 칩 JSON
+브라우저에서 전자회로를 직접 조립하고, 부품값과 배선을 바꿨을 때 전압·전류·논리 신호가 어떻게 달라지는지 관찰하는 한국어 학습 실험실.
 
-논리회로 작업대에서 **칩 / JSON**을 여세요. **작업대를 칩으로 저장**하면 입력 스위치와 출력 표시등이 칩의 외부 단자가 됩니다. 아래와 같은 JSON을 작성하거나 AI에 생성을 요청한 뒤 **JSON으로 칩 추가**를 누르면 부품 목록에서 배치할 수 있습니다.
+## 방향성
 
-```json
-{
-  "v": 1,
-  "name": "반가산기",
-  "inputs": ["A", "B"],
-  "outputs": [
-    { "name": "S", "from": "sum" },
-    { "name": "C", "from": "carry" }
-  ],
-  "gates": [
-    { "id": "sum", "type": "xor", "inputs": ["A", "B"] },
-    { "id": "carry", "type": "and", "inputs": ["A", "B"] }
-  ]
-}
-```
-
-- 각 게이트의 `inputs`와 출력의 `from`에는 입력 이름, 게이트 ID, 또는 연결되지 않은 신호를 뜻하는 `null`을 사용합니다.
-- `low`, `high`의 입력은 0개, `not`, `buf`는 1개, `and`, `nand`, `or`, `nor`, `xor`, `xnor`는 2개입니다.
-- 칩 하나에 입력 최대 8개, 출력 1~8개, 게이트 최대 120개를 담을 수 있습니다. 게이트 ID는 영문, 숫자, 밑줄, 하이픈으로 구성하며 입력 이름과 겹치지 않아야 합니다.
-
-## 로컬 실행
-
-Node.js 22와 Rust stable을 설치한 뒤 아래 명령을 실행합니다.
-
-```sh
-rustup target add wasm32-unknown-unknown
-npm ci
-npm run dev
-```
-
-`npm run build`는 `engine/`의 Rust 코드를 WebAssembly로 컴파일하고 정적 배포 파일을 `dist/`에 생성합니다. `cargo test --manifest-path engine/Cargo.toml`로 엔진 테스트를 실행할 수 있습니다.
+- RC 충전·방전 회로에서 저항과 커패시턴스를 하나씩 바꾸고, 오실로스코프 파형을 겹쳐 시정수의 변화를 비교한다.
+- 스위치와 논리 게이트로 반가산기를 조립하고, 진리표와 신호 파형으로 결과를 확인한다.
+- 만든 논리 회로를 칩으로 묶고, 전원을 연결해 LED를 구동하면서 논리 출력과 실제 전압의 관계를 살펴본다.
+- 예제마다 결과를 예측하고, 변수를 하나 바꿔 측정한 뒤, 예상과 다른 이유를 기록하게 한다.
