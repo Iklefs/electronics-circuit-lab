@@ -1,0 +1,86 @@
+/* 회로 실험실 1.0 · 공통 값과 두 가지 색상 테마 */
+.circuit-lab {
+  --lab-font: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --lab-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  --lab-caption: 12px;
+  --lab-label: 14px;
+  --lab-body: 16px;
+  --lab-heading: 20px;
+  --lab-title: 28px;
+  --lab-space-1: 4px;
+  --lab-space-2: 8px;
+  --lab-space-3: 12px;
+  --lab-space-4: 16px;
+  --lab-space-6: 24px;
+  --lab-space-8: 32px;
+  --lab-space-12: 48px;
+  --lab-radius-small: 4px;
+  --lab-radius-control: 8px;
+  --lab-radius-panel: 12px;
+  --lab-control: 40px;
+  --lab-touch: 44px;
+  --lab-stroke: 2px;
+  --lab-wire: 2px;
+  --lab-node: 8px;
+  --lab-grid: 16px;
+  --lab-feedback: 100ms;
+  --lab-panel: 180ms;
+  --lab-travel: 260ms;
+  --lab-ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+.circuit-lab, .circuit-lab[data-theme="light"] {
+  color-scheme: light;
+  --lab-canvas: #F5F7FA;
+  --lab-surface: #FFFFFF;
+  --lab-ink: #162332;
+  --lab-muted: #516174;
+  --lab-divider: #D7DFE8;
+  --lab-outline: #758397;
+  --lab-action: #2252CF;
+  --lab-hover: #1943AB;
+  --lab-pressed: #143384;
+  --lab-on-action: #FFFFFF;
+  --lab-selection: #E4EDFF;
+  --lab-focus: #6039BD;
+  --lab-ready: #006D57;
+  --lab-warning: #934900;
+  --lab-danger: #BF263C;
+  --lab-analog: #244C69;
+  --lab-low: #506075;
+  --lab-high: #007362;
+  --lab-unknown: #99490B;
+  --lab-floating: #7340AC;
+}
+
+.circuit-lab[data-theme="dark"] {
+  color-scheme: dark;
+  --lab-canvas: #101721;
+  --lab-surface: #182331;
+  --lab-ink: #F3F6FB;
+  --lab-muted: #B3C1D4;
+  --lab-divider: #344254;
+  --lab-outline: #8296AD;
+  --lab-action: #97B7FF;
+  --lab-hover: #B3CBFF;
+  --lab-pressed: #7BA4FD;
+  --lab-on-action: #101B30;
+  --lab-selection: #223962;
+  --lab-focus: #CAAEFF;
+  --lab-ready: #68E1BC;
+  --lab-warning: #FFC067;
+  --lab-danger: #FF95A1;
+  --lab-analog: #A9D9FF;
+  --lab-low: #B2C3DB;
+  --lab-high: #57E0C2;
+  --lab-unknown: #FFC177;
+  --lab-floating: #D7AEFF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .circuit-lab {
+    --lab-feedback: 0ms;
+    --lab-panel: 0ms;
+    --lab-travel: 0ms;
+  }
+}

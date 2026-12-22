@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "revision": "button-1",
+  "ground": "g",
+  "chips": [
+    {
+      "id": "inverter",
+      "ports": ["VCC", "GND", "IN", "OUT"],
+      "parts": [
+        { "id": "R1", "type": "resistor", "p": "VCC", "n": "IN", "value": "10 kΩ" },
+        { "id": "U1", "type": "not", "inputs": ["IN"], "out": "OUT", "vcc": "VCC", "gnd": "GND", "resistance": "25 Ω" }
+      ]
+    }
+  ],
+  "parts": [
+    { "id": "V1", "type": "dc", "p": "vcc", "n": "g", "value": "5 V" },
+    { "id": "U2", "type": "chip", "model": "inverter", "pins": { "VCC": "vcc", "GND": "g", "IN": "in", "OUT": "out" } },
+    { "id": "SW1", "type": "switch", "p": "in", "n": "g", "closed": false },
+    { "id": "R2", "type": "resistor", "p": "out", "n": "anode", "value": "330 Ω" },
+    { "id": "D1", "type": "led", "p": "anode", "n": "g", "forward": "2 V", "resistance": "10 Ω", "rating": "20 mA" }
+  ],
+  "events": [
+    { "atNs": "10000000", "order": 0, "id": "SW1", "value": true },
+    { "atNs": "20000000", "order": 1, "id": "SW1", "value": false }
+  ]
+}

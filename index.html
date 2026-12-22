@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>회로 실험실 0.1</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./workbench/style.css">
+</head>
+<body class="circuit-lab">
+  <header>
+    <h1><svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+      <rect width="34" height="34" rx="10" fill="currentColor"/>
+      <path d="M5 18h6l3-9 6 16 3-9h6" stroke="white" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg><span>회로 실험실</span></h1>
+    <span class="divider"></span>
+    <button id="project" aria-label="회로 메뉴와 예제" aria-controls="menu" aria-expanded="false"><b id="title"></b><i data-icon="down"></i></button>
+    <span id="saved"></span>
+    <div id="menu" hidden>
+      <button data-cmd="rename"><i data-icon="edit"></i>이름 변경</button>
+      <button data-cmd="blank"><i data-icon="new"></i>새 회로</button>
+      <button data-cmd="previous" id="previous" hidden><i data-icon="undo"></i><span>이전 저장본 열기<small></small><time></time></span></button>
+      <hr><small>예제 열기</small>
+      <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>
+      <button data-cmd="logic"><i data-icon="chip"></i>논리 게이트 실험</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon new" data-cmd="blank" title="새 회로"><i data-icon="new"></i></button>
+    <button class="icon" data-cmd="open" title="회로 열기"><i data-icon="folder"></i></button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button class="lab-button save" data-cmd="save" title="파일로 저장 (Ctrl+S)"><i data-icon="save"></i><span>저장</span></button>
+    <span class="divider"></span>
+    <button class="lab-button" data-kind="primary" id="run"></button>
+  </header>
+  <div id="recovery" role="alert" hidden>
+    <span></span>
+    <button data-cmd="retry">다시 저장</button>
+    <button data-cmd="backup">파일로 저장</button>
+    <button data-cmd="dismiss">확인</button>
+  </div>
+  <main>
+    <aside id="library">
+      <div class="heading"><h2>부품함</h2><button class="icon" data-cmd="library" title="부품함 닫기"><i data-icon="left"></i></button></div>
+      <div class="search"><i data-icon="search"></i><input id="search" placeholder="부품 검색" type="search" aria-label="부품 검색"><kbd>/</kbd></div>
+      <div id="catalog"></div>
+    </aside>
+    <section id="canvas" aria-label="회로도 편집">
+      <svg id="board" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="회로도" role="group">
+        <defs>
+          <pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle fill="#cbd6e4" cx="1" cy="1" r="1"/></pattern>
+          <radialGradient id="halo"><stop stop-color="#00eb9d" stop-opacity=".43"/><stop offset="1" stop-color="#00e2a1" stop-opacity="0"/></radialGradient>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#dots)"/>
+        <g id="world"><g id="wires"></g><g id="parts"></g><path id="pending" fill="none"/></g>
+      </svg>
+      <section id="empty-board" aria-labelledby="empty-title" hidden>
+        <strong id="empty-title">새 회로 만들기</strong>
+        <p>부품을 추가하고 단자 두 개를 눌러 연결하세요.</p>
+        <div>
+          <button class="lab-button" data-kind="primary" data-cmd="find-part">부품 추가</button>
+          <button class="lab-button" data-cmd="led">LED 예제 열기</button>
+        </div>
+      </section>
+      <button class="float reopen show-lib icon" data-cmd="library" title="부품함 열기"><i data-icon="left"></i></button>
+      <button class="float reopen show-props icon" data-cmd="properties" title="속성 열기"><i data-icon="right"></i></button>
+      <div id="tools" class="float" role="group" aria-label="편집 도구"></div>
+      <button id="add" class="float" data-cmd="library"><i data-icon="plus"></i>부품</button>
+      <button id="inspect" class="float" data-cmd="properties"><i data-icon="sliders"></i>속성</button>
+      <div id="zoom" class="float">
+        <button class="icon" data-cmd="out" title="축소"><i data-icon="minus"></i></button>
+        <button id="percent" data-cmd="actual" title="실제 크기">100%</button>
+        <button class="icon" data-cmd="in" title="확대"><i data-icon="plus"></i></button>
+        <span class="divider"></span>
+        <button class="icon" data-cmd="fit" title="전체 보기 (F)"><i data-icon="fit"></i></button>
+      </div>
+      <div id="notice" role="status" hidden></div>
+    </section>
+    <aside id="properties">
+      <div class="heading"><h2>속성</h2><button class="icon" data-cmd="properties" title="속성 닫기"><i data-icon="right"></i></button></div>
+      <div id="fields"></div>
+      <div id="metrics"></div>
+    </aside>
+  </main>
+  <div id="diagnostic" role="alert" hidden>
+    <i data-icon="warn"></i><span></span><button data-cmd="fault"></button>
+  </div>
+  <footer>
+    <span id="status"></span><span class="divider"></span><span id="counts"></span>
+    <span class="spacer"></span>
+    <span id="hint"></span>
+    <div id="wiring-guide" hidden><span role="status"></span><button data-cmd="cancel-wire" aria-label="배선 취소">취소</button></div>
+    <span class="spacer"></span>
+    <button data-cmd="help" title="사용법 및 단축키 (?)"><i data-icon="keyboard"></i>사용법</button>
+  </footer>
+  <dialog id="dialog"><form method="dialog"><div class="heading"><h2></h2><button class="icon" type="button" data-cmd="close" title="닫기"><i data-icon="close"></i></button></div><div id="content"></div></form></dialog>
+  <script type="module" src="./workbench/main.js"></script>
+</body>
+</html>

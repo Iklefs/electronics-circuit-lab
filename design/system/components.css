@@ -1,0 +1,115 @@
+@import "./tokens.css";
+
+.circuit-lab {
+  background: var(--lab-canvas);
+  color: var(--lab-ink);
+  font: 400 var(--lab-body)/1.5 var(--lab-font);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.circuit-lab *, .circuit-lab *::before, .circuit-lab *::after { box-sizing: border-box }
+.circuit-lab :focus-visible {
+  outline: var(--lab-stroke) solid var(--lab-focus);
+  outline-offset: 3px;
+}
+.circuit-lab :is(.lab-button, .lab-field) {
+  min-height: var(--lab-control);
+  border: 1px solid var(--lab-outline);
+  border-radius: var(--lab-radius-control);
+  color: var(--lab-ink);
+  background: var(--lab-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lab-space-2);
+  padding: var(--lab-space-2) var(--lab-space-4);
+  font: 500 var(--lab-label)/20px var(--lab-font);
+}
+.circuit-lab .lab-button {
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--lab-feedback) var(--lab-ease);
+}
+.circuit-lab .lab-button:is(:hover, :active, [aria-pressed=true]) {
+  background: var(--lab-selection);
+  border-color: var(--lab-action);
+  color: var(--lab-action);
+}
+.circuit-lab .lab-button[aria-pressed=true]::before { content: "✓" }
+.circuit-lab .lab-button[data-kind=primary] {
+  color: var(--lab-on-action);
+  background: var(--lab-action);
+  border-color: transparent;
+}
+.circuit-lab .lab-button[data-kind=primary]:hover { background: var(--lab-hover) }
+.circuit-lab .lab-button[data-kind=primary]:active { background: var(--lab-pressed) }
+.circuit-lab button.lab-button:disabled {
+  color: var(--lab-muted);
+  background: var(--lab-canvas);
+  border-color: var(--lab-divider);
+  cursor: not-allowed;
+}
+.circuit-lab .lab-field { width: 100%; min-height: var(--lab-touch); color: var(--lab-muted) }
+.circuit-lab .lab-field:focus-within { outline: 2px solid var(--lab-focus); outline-offset: 3px }
+.circuit-lab .lab-field:has([aria-invalid=true]) { border-color: var(--lab-danger); box-shadow: inset 0 0 0 1px var(--lab-danger) }
+.circuit-lab :is(.lab-value,.lab-field input) {
+  font: 500 var(--lab-body)/1.5 var(--lab-mono);
+  font-variant-numeric: tabular-nums;
+}
+.circuit-lab .lab-field input {
+  color: var(--lab-ink);
+  min-width: 0;
+  width: 100%;
+  outline: none;
+  border: 0;
+  background: transparent;
+}
+.circuit-lab [data-tone=error] { color: var(--lab-danger) }
+.circuit-lab [data-tone=warning] { color: var(--lab-warning) }
+.circuit-lab [data-tone=ready] { color: var(--lab-ready) }
+.circuit-lab .lab-signal {
+  background: transparent;
+  --signal: var(--lab-analog);
+  color: var(--signal);
+  display: inline-flex;
+  align-items: center;
+  font: 700 18px/1.4 var(--lab-mono);
+  padding: var(--lab-space-2);
+  border: 2px solid transparent;
+  border-radius: var(--lab-radius-control);
+}
+.circuit-lab .lab-signal[aria-pressed=true] {
+  background: var(--lab-selection);
+  border-color: var(--lab-action);
+}
+.circuit-lab .lab-signal::before {
+  content: "";
+  width: 5em;
+  height: var(--lab-wire);
+  background: currentColor;
+}
+.circuit-lab .lab-signal b {
+  border: 2px solid;
+  border-radius: 6px;
+  min-width: 46px;
+  line-height: 36px;
+  text-align: center;
+  background: var(--lab-surface);
+}
+.circuit-lab .lab-signal[data-signal="0"] { --signal: var(--lab-low) }
+.circuit-lab .lab-signal[data-signal="1"] { --signal: var(--lab-high) }
+.circuit-lab .lab-signal[data-signal="1"]::before { height: 4px }
+.circuit-lab .lab-signal[data-signal=X] { --signal: var(--lab-unknown); --dash: 9px }
+.circuit-lab .lab-signal[data-signal=Z] { --signal: var(--lab-floating); --dash: 3px }
+.circuit-lab .lab-signal:is([data-signal=X],[data-signal=Z])::before {
+  background: repeating-linear-gradient(90deg,currentColor 0 var(--dash),transparent var(--dash) calc(var(--dash) + 5px));
+}
+.circuit-lab .lab-signal[data-signal=X]::before { height: 3px }
+@media (any-pointer: coarse) {
+  .circuit-lab .lab-button { min-height: var(--lab-touch); min-width: var(--lab-touch) }
+}
+@media (forced-colors: active) {
+  .circuit-lab .lab-signal::before { forced-color-adjust: none; color: CanvasText }
+  .circuit-lab .lab-signal[aria-pressed=true] { outline: 2px solid Highlight }
+  .circuit-lab .lab-signal[aria-pressed=false] { border-color: transparent; forced-color-adjust: none; color: CanvasText; background: Canvas }
+  .circuit-lab .lab-field input:focus-visible { outline: 2px solid Highlight }
+}

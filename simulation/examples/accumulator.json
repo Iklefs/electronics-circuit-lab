@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "revision": "accumulator-1",
+  "ground": "g",
+  "chips": [
+    {
+      "id": "fullAdder",
+      "ports": ["V", "G", "A", "B", "Cin", "S", "Cout"],
+      "parts": [
+        { "id": "half", "type": "xor", "inputs": ["A", "B"], "out": "h", "vcc": "V", "gnd": "G" },
+        { "id": "sum", "type": "xor", "inputs": ["h", "Cin"], "out": "S", "vcc": "V", "gnd": "G" },
+        { "id": "generate", "type": "and", "inputs": ["A", "B"], "out": "ab", "vcc": "V", "gnd": "G" },
+        { "id": "propagate", "type": "and", "inputs": ["h", "Cin"], "out": "hc", "vcc": "V", "gnd": "G" },
+        { "id": "carry", "type": "or", "inputs": ["ab", "hc"], "out": "Cout", "vcc": "V", "gnd": "G" }
+      ]
+    }
+  ],
+  "parts": [
+    { "id": "supply", "type": "dc", "p": "v", "n": "g", "value": "5 V" },
+    { "id": "select", "type": "dc", "p": "sel", "n": "g", "value": "0 V" },
+    { "id": "CLK", "type": "clock", "p": "clk", "n": "g", "frequency": "1 kHz" },
+    {
+      "id": "ACC", "type": "register", "initial": "0011", "clock": "clk", "vcc": "v", "gnd": "g",
+      "d": ["s3", "s2", "s1", "s0"], "q": ["a3", "a2", "a1", "a0"]
+    },
+    {
+      "id": "B", "type": "rom", "address": ["sel"], "words": { "0": "0001", "1": "0010" },
+      "q": ["b3", "b2", "b1", "b0"], "vcc": "v", "gnd": "g"
+    },
+    { "id": "sum0", "type": "xor", "inputs": ["a0", "b0"], "out": "s0", "vcc": "v", "gnd": "g" },
+    { "id": "carry0", "type": "and", "inputs": ["a0", "b0"], "out": "c1", "vcc": "v", "gnd": "g" },
+    { "id": "bit1", "type": "chip", "model": "fullAdder",
+      "pins": { "V": "v", "G": "g", "A": "a1", "B": "b1", "Cin": "c1", "S": "s1", "Cout": "c2" } },
+    { "id": "bit2", "type": "chip", "model": "fullAdder",
+      "pins": { "V": "v", "G": "g", "A": "a2", "B": "b2", "Cin": "c2", "S": "s2", "Cout": "c3" } },
+    { "id": "bit3", "type": "chip", "model": "fullAdder",
+      "pins": { "V": "v", "G": "g", "A": "a3", "B": "b3", "Cin": "c3", "S": "s3", "Cout": "c4" } },
+    { "id": "C", "type": "dff", "d": "c4", "q": "carry", "initial": "0", "clock": "clk", "vcc": "v", "gnd": "g" },
+    {
+      "id": "RAM", "type": "ram", "address": ["sel"], "clock": "clk", "write": "v",
+      "d": ["s3", "s2", "s1", "s0"], "q": ["m3", "m2", "m1", "m0"], "vcc": "v", "gnd": "g"
+    }
+  ]
+}

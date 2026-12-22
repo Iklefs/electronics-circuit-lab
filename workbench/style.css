@@ -1,0 +1,312 @@
+@import "../design/system/components.css";
+
+:root {font-synthesis:weight}
+body.circuit-lab {
+  --lab-font:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",sans-serif;
+  --line:#dde4ed; --pale:#f4f7fb; --blue:var(--lab-action);
+  margin:0; display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden;
+  font-size:14px; letter-spacing:-.025em; background:white;
+}
+[hidden] {display:none!important}
+button,input {font:inherit;letter-spacing:inherit;color:inherit}
+button,summary {cursor:pointer;user-select:none}
+button {background:none;border:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;padding:0;transition:background var(--lab-feedback),color var(--lab-feedback)}
+button:hover {background:var(--pale)}
+button:disabled {color:#b5bfcc;cursor:default;background:none}
+button:active:not(:disabled) {background:var(--lab-selection)}
+button svg {flex:none}
+.icon {height:36px;width:36px;flex:none;color:#455367}
+.icon:hover {color:var(--blue)}
+.spacer {flex:1}
+.divider {width:1px;height:20px;background:var(--line);margin:0 8px}
+h1,h2,h3,p,dl,dd {margin:0}
+h2 {font-size:17px;letter-spacing:-.045em}
+header,footer,.heading,.measure-head,.identity {display:flex;align-items:center}
+header {padding:0 22px; height:68px;flex:none;gap:6px;border-bottom:1px solid var(--line);position:relative;z-index:6}
+h1 {font-weight:750;font-size:19px;display:flex;align-items:center;gap:10px;letter-spacing:-.055em}
+h1 svg {color:var(--blue)}
+header .divider {margin:0 12px;height:24px}
+#project {height:38px;padding:0 8px;max-width:30vw;min-width:0}
+#project b {font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:15px}
+#project svg {width:16px;color:var(--lab-muted)}
+#saved {font-size:12px;color:#66758a;display:flex;align-items:center;gap:4px;margin-left:6px}
+header .lab-button.save {border-color:#d3dce7;padding:0 15px;margin-left:7px;font-weight:600}
+.save svg {width:17px}
+#run {font-weight:600;min-width:100px;gap:8px}
+.circuit-lab #run::before {display:none}
+#menu {position:absolute;left:192px;top:56px;width:220px;box-shadow:0 8px 28px #19335920;background:white;border:1px solid var(--line);padding:6px;border-radius:12px}
+#menu button {padding:10px;width:100%;justify-content:start;gap:12px}
+#menu button svg {width:17px;color:var(--lab-muted)}
+hr {border:none;border-top:1px solid var(--line)}
+#menu small {display:block;padding:3px 10px;color:var(--lab-muted)}
+main {display:flex;flex:1;min-height:0;position:relative;overflow:hidden}
+aside {overflow:auto;scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent;flex:none;background:white;z-index:3}
+#library {width:clamp(216px,17vw,256px);border-right:1px solid var(--line);padding:0 16px 22px}
+#properties {width:clamp(244px,19.8vw,306px);border-left:1px solid var(--line)}
+.heading {justify-content:space-between;height:62px}
+.heading .icon {margin-right:-7px;color:#728198}
+.heading .icon svg {width:18px}
+.search {display:flex;align-items:center;gap:8px;height:38px;background:#f6f8fb;border:1px solid #e3e8f0;border-radius:8px;padding:0 10px;color:#738296}
+.search input {width:0;flex:1;padding:0;outline:none!important;border:0;background:none;color:var(--lab-ink);font-size:13px}
+.search input::placeholder {color:#748399}
+.search:focus-within {outline:2px solid var(--lab-focus)}
+.search svg {width:17px}
+kbd {font:500 12px var(--lab-mono);border:1px solid var(--line);background:#fff;border-radius:4px;padding:2px 5px;color:var(--lab-muted)}
+summary {display:flex;align-items:center;justify-content:space-between;list-style:none;font-size:13px;font-weight:600;margin:20px 1px 11px;color:#536276}
+summary::-webkit-details-marker {display:none}
+summary svg {transition:transform var(--lab-panel)}
+details:not([open]) summary svg {transform:rotate(-90deg)}
+.tiles {display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.tiles button {border:1px solid #e0e6ee;flex-direction:column;height:clamp(68px,9.5vh,84px);border-radius:9px;gap:5px;color:#28394e;font-size:13px;font-weight:500;cursor:grab;background:#fff}
+.tiles button:hover {border-color:#92affb;color:var(--blue);background:#f5f8ff}
+.tiles button:active {cursor:grabbing;color:var(--blue);background:var(--lab-selection)}
+.glyph {width:45px;height:30px}
+#properties .heading {padding:0 20px;border-bottom:1px solid #e8edf4}
+#fields,#metrics {padding:22px 20px}
+.identity {gap:10px;margin-bottom:22px}
+.identity>div {width:42px;height:42px;color:var(--blue);background:#edf3ff;border-radius:10px;display:grid;place-items:center}
+.identity svg {max-width:32px}
+.identity b {font-size:16px}
+.identity span {margin-left:auto;color:var(--lab-muted);font:500 13px var(--lab-mono);background:#f1f4f8;padding:4px 7px;border-radius:5px}
+label {display:block;font-size:13px;font-weight:600;margin-bottom:9px}
+#property .lab-field {border-color:#cdd6e2;padding:7px 12px;min-height:42px;font:500 15px var(--lab-mono)}
+#property input {padding:0}
+.presets {display:flex;gap:6px;margin-top:10px}
+.presets button {height:32px;flex:1;font-size:12px;font-weight:500;border-radius:6px;border:1px solid var(--line);color:#495b73;white-space:nowrap}
+.presets .chosen {border-color:#aac1ff;background:#eff5ff;color:var(--blue)}
+.explain {font-size:13px;line-height:1.65;color:#5a697e;margin-top:16px}
+#metrics {border-top:1px solid var(--line)}
+#metrics:empty {display:none}
+.measure-head {gap:7px;margin-bottom:14px}
+.measure-head svg {color:var(--lab-action)}
+h3 {font-size:15px}
+.measure-head small {margin-left:auto;display:flex;align-items:center;color:var(--lab-ready);gap:6px;font-size:12px}
+em {width:7px;height:7px;border-radius:50%;background:#9ba8b9;display:inline-block}
+.live em,.measure-head em {background:#00a47a}
+dl>div {display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid #edf1f6}
+dt {color:var(--lab-muted);font-size:13px;flex:none}
+dd {font:600 16px/1.5 var(--lab-mono);letter-spacing:-.02em}
+.warn,#error {font-size:12px;color:var(--lab-danger)}
+.warn {margin-top:12px;display:flex;gap:6px}
+.warn svg {flex:none}
+.empty {display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;color:var(--lab-muted);font-size:13px;padding:42px 0}
+.empty b {font-size:14px;color:var(--lab-ink)}
+#canvas {flex:1;min-width:0;position:relative;background:#f7f9fc}
+#board {display:block;width:100%;height:100%;touch-action:none;user-select:none;outline:none}
+#board.moving,#board.moving * {cursor:grabbing!important}
+#board[data-tool=hand],#board[data-tool=hand] * {cursor:grab}
+#board[data-tool=wire],#board[data-tool=wire] * {cursor:crosshair}
+#empty-board {
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:max-content;max-width:calc(100% - 28px);padding:24px;
+  border:1px solid var(--line);border-radius:14px;background:#fff;
+  text-align:center;box-shadow:0 4px 16px #24374b0d;
+}
+#empty-board strong {font-size:18px}
+#empty-board p {margin:6px 0 16px;color:var(--lab-muted);font-size:13px}
+#empty-board div {display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.float,.ghost {position:absolute;display:flex;align-items:center;padding:5px;gap:2px;border-radius:12px;background:white;box-shadow:0 3px 12px #24374b0c,0 1px 3px #24374b09;border:1px solid var(--line)}
+.float button[aria-pressed=true] {color:var(--lab-action);background:var(--lab-selection)}
+.float button[aria-pressed=true] svg {stroke-width:2}
+#tools {top:20px;left:50%;transform:translateX(-50%)}
+#tools [data-cmd=select][aria-pressed=true] svg {fill:currentColor}
+#tools [data-cmd=delete]:enabled:hover {color:var(--lab-danger)}
+#zoom {bottom:20px;right:20px;border-radius:10px;gap:0;padding:3px}
+#zoom svg {width:17px}
+#zoom .divider {margin:0 4px}
+#percent {width:58px;font:500 13px var(--lab-mono);height:34px}
+.reopen,#add,#inspect {display:none}
+.hide-library #library,.hide-properties #properties {display:none}
+.hide-library .show-lib,.hide-properties .show-props {display:flex}
+.reopen {top:24px}
+.show-lib {left:12px}.show-props {right:12px}
+#notice {position:absolute;bottom:82px;left:50%;transform:translateX(-50%);max-width:90%;width:max-content;background:#1a2e46;color:white;border-radius:9px;padding:10px 16px;pointer-events:none;font-size:13px;box-shadow:0 4px 14px #1834571c}
+#diagnostic {display:flex;gap:10px;align-items:center;justify-content:center;flex:none;
+  padding:6px 12px;line-height:1.5;font-size:13px;color:#892035;background:#fff1f1;border-top:1px solid #fac6cb}
+#diagnostic svg {flex:none;width:17px}
+#diagnostic button {flex:none;min-height:32px;border:1px solid #d8a0aa;background:white;font-weight:600;padding:2px 12px}
+#diagnostic button:hover {background:#ffe2e5}
+.ghost {position:fixed;z-index:12;top:0;left:0;padding:10px 18px;font-size:14px;color:var(--blue);pointer-events:none}
+.wire {cursor:pointer;fill:none;stroke-linejoin:round}
+.wire-hit {stroke:transparent;stroke-width:19px}
+.line {stroke:#3e5875;stroke-width:3.2px;stroke-linecap:round}
+.wire.selected .wire-hit,.wire:hover .wire-hit {stroke:#d7e5ff;stroke-width:12px}
+.wire.selected .line {stroke:var(--blue)}
+.part {color:#243c57;cursor:move}
+.part.interactive {cursor:pointer}
+.hit {stroke:none;fill:transparent}
+.part:hover .hit {fill:#e7eef9;fill-opacity:.8}
+.part.selected {color:var(--blue)}
+.part.selected .hit {stroke:var(--blue);stroke-width:1.6;fill:#eaf1ff;stroke-dasharray:6 4}
+.part.glowing:not(.selected) .symbol {color:#008265}
+.symbol {transition:color var(--lab-panel)}
+.part text {fill:currentColor;font-family:var(--lab-mono);font-weight:600;font-size:16px;letter-spacing:0}
+.part .sub {font-size:15px;fill:#52647b;font-weight:500}
+.part .symbol text {font-size:30px}
+.part .lit {fill:#007557}
+.part .toggle text {font:600 13px var(--lab-font)}
+.toggle {cursor:pointer}
+.terminal {cursor:crosshair}
+.terminal .port {fill:white;stroke:#3e5875;stroke-width:2;transition:fill var(--lab-feedback)}
+.terminal.linked .port {fill:#3e5875;stroke:#f7f9fc;stroke-width:1.5}
+.terminal:hover .port,.terminal.start .port {fill:var(--blue);r:8px;stroke:#cad8ff;stroke-width:4}
+#pending {stroke:var(--blue);stroke-width:2;stroke-dasharray:7 4;pointer-events:none}
+footer {height:36px;flex:none;padding:0 20px;border-top:1px solid var(--line);font-size:12px;color:var(--lab-muted);gap:10px}
+#counts {white-space:pre}
+#status,footer button {display:flex;align-items:center;gap:7px;font-weight:500}
+#status.live {color:var(--lab-ready)}
+#status.bad {color:var(--lab-danger)}
+.bad em {background:currentColor}
+footer .divider {height:14px;margin:0 5px}
+footer button {padding:4px}
+footer svg {height:17px}
+dialog {border:none;border-radius:16px;padding:0 24px 24px;max-width:min(90%,420px);box-shadow:0 12px 48px #1a284230;color:inherit}
+dialog::backdrop {background:#0e1b324f}
+dialog button[data-kind] {margin-top:12px;width:100%}
+.help p {color:var(--lab-muted);font-size:13px;margin:8px 0 16px}
+.help>div {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}
+@media(max-width:1100px) {
+  #library {width:194px;padding:0 12px 16px}
+  #properties {width:224px}
+  #fields,#metrics,#properties .heading {padding-left:15px;padding-right:15px}
+  #saved {display:none}
+  #tools .icon {width:32px}
+  #tools .divider {margin:0 4px}
+}
+@media (max-width:900px), (min-width:901px) and (max-width:1100px) and (orientation:portrait) and (any-pointer:coarse) {
+  header {height:56px;padding:0 10px;gap:3px}
+  header .divider {margin:0 5px}
+  h1 {font-size:16px}
+  h1 svg {width:30px;height:30px}
+  #project {max-width:35vw;font-size:14px}
+  #project b {font-size:14px}
+  #menu {left:48px;top:48px}
+  #run {min-width:42px;padding:0 12px}
+  header .lab-button.save {margin-left:0;padding:0 9px}
+  #library,#properties {position:absolute;top:0;bottom:0;width:min(82vw,295px);box-shadow:0 4px 20px #2238571a;display:none}
+  #properties {right:0}
+  main[data-panel=library] #library,main[data-panel=properties] #properties {display:block}
+  #add,#inspect {display:flex;bottom:14px;left:12px;padding:0 10px;height:40px;gap:5px;font-size:13px;font-weight:600}
+  #add {color:var(--blue)}
+  #inspect {left:100px}
+  #zoom {bottom:14px;right:12px}
+  #zoom .icon {width:32px;height:32px}
+  #zoom .divider,.reopen {display:none!important}
+  #hint {display:none}
+  footer {padding:0 10px;font-size:11px;gap:4px}
+}
+@media(max-width:620px) {
+  .part .ref,.part .sub,.part .lit {font-size:20px}
+  .part .toggle text {font-size:17px}
+  .terminal .port {r:7px}
+  h1 span,#run span,.save span,.new,header .divider:last-of-type {display:none}
+  #project {padding:0 3px;gap:2px;max-width:45vw}
+  #tools {top:12px;gap:0}
+  #tools .icon {height:34px;width:clamp(28px,9.5vw,38px)}
+  #tools svg {width:18px}
+  .tiles button {height:76px}
+}
+@media(max-width:375px) {
+  #zoom .icon {width:28px}
+  #percent {width:42px}
+  #add,#inspect {padding:0 7px}
+  #inspect {left:87px}
+  #tools .divider {margin:0 2px}
+}
+@media(max-height:550px) {
+  header {height:48px}
+  footer {height:28px}
+  #tools {top:6px;padding:2px}
+  #empty-board {padding:12px}
+  #zoom,#add,#inspect {bottom:6px}
+}
+
+#menu {max-height:calc(100dvh - 68px);overflow:auto}
+#previous span {min-width:0;text-align:left}
+#previous time {display:block;font-size:11px;color:var(--lab-muted)}
+#previous small {padding:2px 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#recovery {display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;
+  padding:7px 14px;background:#fff5df;color:#71450b;border-bottom:1px solid #efd59c;font-size:13px}
+#recovery button {background:#fff;border:1px solid #dbbb7c;padding:5px 10px;font-weight:600}
+#recovery button:hover {background:#ffebc1}
+#recovery span {text-align:center}
+.part.fault .hit {fill:#fff1f1;stroke:var(--lab-danger);stroke-width:2.5}
+.part.fault .ref {fill:var(--lab-danger);text-decoration:underline}
+@media(max-width:620px) {
+  #recovery {gap:5px;padding:5px 8px;font-size:12px}
+  #recovery button {min-height:32px}
+}
+#tools .icon span {display:none}
+footer:has(#wiring-guide:not([hidden])) #hint {display:none}
+#wiring-guide {display:flex;gap:8px;align-items:center;color:#143384;font-weight:600}
+#wiring-guide button {min-height:32px;padding:0 10px;color:var(--blue);background:var(--lab-selection)}
+@media(max-width:620px) {
+  footer:has(#wiring-guide:not([hidden])) {height:44px}
+  footer:has(#wiring-guide:not([hidden])) :is(#counts,.divider,[data-cmd=help]) {display:none}
+  #wiring-guide button {min-height:40px}
+}
+.terminal.candidate .port {fill:#008260;r:8px;stroke:#aaf1d8;stroke-width:5}
+#board {-webkit-touch-callout:none;-webkit-user-select:none}
+button,summary {touch-action:manipulation}
+
+/* On a tall tablet, keep the selected component and its measurements in view. */
+@media (min-width:621px) and (max-width:900px) and (min-height:760px),
+       (min-width:901px) and (max-width:1100px) and (orientation:portrait) and (any-pointer:coarse) {
+  main {flex-direction:column}
+  #canvas {min-height:0}
+  main:not(.collapse-inspector) #properties {
+    position:relative;display:grid;grid-template-columns:1.1fr 1fr;
+    width:100%;height:246px;box-shadow:none;border:0;border-top:1px solid var(--line);z-index:2;
+  }
+  main:not(.collapse-inspector) #inspect {display:none}
+  #properties .heading {position:absolute;top:4px;right:10px;height:auto;border:none;padding:0}
+  #properties .heading h2 {display:none}
+  #properties .heading button {margin:0;transform:rotate(90deg)}
+  #properties.no-item #fields {grid-column:1/-1;align-self:center}
+  #properties #fields,#properties #metrics {padding:16px 22px;min-width:0}
+  #properties #metrics {border-top:0;border-left:1px solid var(--line)}
+  #properties .measure-head {height:30px;margin:0 36px 6px 0}
+  #properties .identity {margin-bottom:10px}
+  #properties .identity>div {width:32px;height:32px}
+  #properties .identity svg {width:26px}
+  #properties .explain {margin-top:8px;line-height:1.45}
+  #properties label {margin-bottom:5px}
+  #properties .presets {margin-top:7px}
+}
+@media (min-width:621px) and (any-pointer:coarse) {
+  header {height:60px;padding:0 14px}
+  header .icon,.heading .icon,.reopen,#zoom .icon {height:44px;width:44px}
+  #menu {top:54px}
+  #menu button,#project,#percent,#diagnostic button,#recovery button,#wiring-guide button {min-height:44px}
+  #run,header .save,#add,#inspect {min-height:44px}
+  #add,#inspect {padding:0 14px;font-size:14px}
+  #inspect {left:116px}
+  #tools {top:12px;padding:4px;gap:3px}
+  #tools .icon {display:flex;flex-direction:column;width:48px;height:51px;gap:3px}
+  #tools .icon span {display:block;font-size:11px;font-weight:600;line-height:14px}
+  #tools .divider {margin:0 3px;height:26px}
+  #zoom {bottom:14px;right:14px}
+  #search,#property #value,#rename {font-size:16px}
+  .search,#property .lab-field {min-height:44px}
+  .search kbd {display:none}
+  .presets button {height:44px;font-size:13px}
+  .terminal .port {r:6px}
+  .wire-hit {stroke-width:26px;vector-effect:non-scaling-stroke}
+  .part .toggle text {font-size:14px}
+  #library summary {min-height:44px;margin:5px 0 2px}
+  #library .heading,#properties .heading {min-height:44px}
+  #library .heading {height:54px}
+  #library .tiles button {height:clamp(66px,9vh,80px)}
+  footer {height:44px;font-size:12px}
+  footer button {min-height:44px}
+}
+@media (min-width:901px) and (max-width:1100px) and (orientation:landscape) and (any-pointer:coarse) {
+  #tools .icon {width:44px}
+  .part .ref,.part .sub,.part .lit {font-size:18px}
+  #properties .heading {height:50px}
+  #fields,#metrics {padding-top:14px;padding-bottom:14px}
+  .identity {margin-bottom:12px}
+  .measure-head {margin-bottom:6px}
+  .explain {margin-top:10px}
+  dl>div {min-height:42px}
+}

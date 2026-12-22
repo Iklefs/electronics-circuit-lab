@@ -1,0 +1,84 @@
+import {catalog} from "./circuit.js";
+import {icon,glyph} from "./art.js";
+import {esc,format,potential,levelOf} from "./draw.js";
+
+const definitions = {
+  dc:"두 단자 사이에 일정한 전압을 만듭니다.",
+  resistor:"저항값을 높이면 같은 전압에서 흐르는 전류가 줄어듭니다.",
+  switch:"회로도에서 스위치를 눌러 전류가 흐르는 길을 열거나 닫으세요.",
+  led:"삼각형 끝의 막대가 음극입니다. 정격 전류는 20 mA입니다.",
+  ground:"모든 접지는 같은 0 V 기준점으로 연결됩니다.",
+  junction:"한 접점에 여러 배선을 연결해 회로를 분기할 수 있습니다.",
+  input:"숫자를 눌러 0 V와 5 V 사이에서 전환하세요.",
+  probe:"접지 기준으로 1.5 V 이하는 0, 3.5 V 이상은 1입니다. X는 판정할 수 없는 상태입니다.",
+  and:"두 입력이 모두 1이면 1을 출력합니다.", or:"두 입력 중 하나라도 1이면 1을 출력합니다.",
+  xor:"두 입력이 서로 다르면 1을 출력합니다.",not:"0을 입력하면 1, 1을 입력하면 0을 출력합니다.",
+};
+
+export const tools = [
+  ["select","선택 (V)","선택"],["wire","배선 (W)","배선"],["hand","화면 이동 (H)","이동"],null,
+  ["undo","실행 취소 (Ctrl+Z)","취소"],["redo","다시 실행 (Ctrl+Shift+Z)","다시"],null,
+  ["rotate","회전 (R)","회전"],["duplicate","복제 (D)","복제"],["delete","삭제 (Delete)","삭제"],
+];
+export const toolButtons = tools.map(t=>t?
+  `<button class="icon" title="${t[1]}" data-cmd="${t[0]}">${icon(t[0])}<span>${t[2]}</span></button>`:'<span class="divider"></span>').join("");
+
+export function library(filter) {
+  const types=Object.keys(catalog);
+  const query=filter.trim().toLowerCase();
+  return [["기본 부품",types.slice(0,6)],["논리 부품",types.slice(6)]].map(([name,list])=>{
+    const items=list.filter(t=>[catalog[t].name,t,catalog[t].ref].some(s=>s.toLowerCase().includes(query)));
+    return items.length?`<details open><summary>${name}${icon("down",16)}</summary><div class="tiles">
+    ${items.map(t=>`<button data-add="${t}" title="${catalog[t].name} 추가">${glyph(t)}<span>${catalog[t].name}</span></button>`).join("")}
+    </div></details>`:"";
+  }).join("") || '<p class="empty">일치하는 부품이 없습니다.</p>';
+}
+
+export function fields(item) {
+  if (!item) return `<div class="empty">${icon("select",30)}<b>부품을 선택하세요</b>부품의 속성과 측정값을<br>여기에서 확인할 수 있습니다.</div>`;
+  const {type,id,value,bit}=item;
+  const def=catalog[type];
+  const info=def?definitions[type]:"배선을 선택하고 Delete를 누르면 연결이 해제됩니다.";
+  let field="";
+  if (def?.unit) {
+    field=`<form id="property"><label for="value">${def.field}</label>
+      <div class="lab-field"><input id="value" autocomplete="off" spellcheck="false" aria-describedby="error" value="${esc(value)}"><span>${def.unit}</span></div>
+      <div id="error" role="alert"></div>
+      ${type==="resistor"?`<div class="presets">${["100","330","1 k"].map(n=>`<button type="button" data-preset="${n}" class="${value===n?"chosen":""}">${n.endsWith("k")?n:n+" "}Ω</button>`).join("")}</div>`:""}
+    </form>`;
+  } else if (bit!==undefined) {
+    const choices=type==="switch"?["열림","닫힘"]:["0 · 0 V","1 · 5 V"];
+    field=`<label>${type==="switch"?"스위치 상태":"입력값"}</label><div class="presets">${choices.map((v,i)=>`<button data-bit="${i}" class="${bit===!!i?"chosen":""}">${v}</button>`).join("")}</div>`;
+  } else if (!def) field=`<div class="endpoints">${item.a.split(":")[0]} ↔ ${item.b.split(":")[0]}</div>`;
+  return `<div class="identity"><div>${def?glyph(type):icon("wire")}</div>
+    <b>${def?.name??"배선"}</b><span>${id}</span></div>
+    ${field}<p class="explain">${info}</p>`;
+}
+
+export function metrics(item,frame,nets,running,problem) {
+  if(!item) return "";
+  const {id,type}=item, m=frame?.parts[id];
+  const unipolar = !type || ["ground","junction","probe"].includes(type);
+  const v=potential(frame,nets,item.a||id+":0");
+  const rows = [];
+  if (unipolar) {
+    rows.push(["전압",format(v,"V")]);
+    if(type==="probe") rows.push(["논리값",frame?levelOf(v):"—"]);
+  } else {
+    rows.push([["not","and","xor","or"].includes(type)?"출력 전압":"전압", format(m?.volts,"V")],["전류",format(m?.amps,"A")]);
+    if (["not","and","xor","or"].includes(type)) {
+      rows.push(["입력",m?.inputs.map(i=>i.level).join(" · ")??"—"],["논리 출력",m?.drive??"—"]);
+    } else rows.push(["전력",format(m?.watts,"W")]);
+  }
+  const warn = problem || (m?.overRating?"LED 정격 전류 20 mA를 초과했습니다. 저항값을 높여 보세요.":"");
+  return `<div class="measure-head">${icon("pulse",19)}<h3>측정값</h3>${frame?'<small><em></em>실시간</small>':""}</div>
+    <dl>${rows.map(([l,x])=>`<div><dt>${l}</dt><dd>${x}</dd></div>`).join("")}</dl>
+    ${warn?`<div class="warn">${icon("warn",15)}${warn}</div>`:!running?'<p class="explain">실행을 누르면 측정값이 표시됩니다.</p>':frame&&rows[0][1]==="—"?'<p class="explain">전압을 측정할 수 없습니다. 연결과 접지를 확인하세요.</p>':""}`;
+}
+
+export const shortcuts = `<div class="help">
+  <p>부품함에서 원하는 부품을 끌어 놓거나 눌러 추가하세요. 작은 원 두 개를 차례로 누르면 배선이 연결됩니다.</p>
+  <p>스위치나 논리 입력을 누르면 상태가 바뀝니다. 빈 곳을 끌어 이동하세요. 두 손가락을 벌리거나 모으면 확대·축소되고, 함께 끌면 화면이 이동합니다. 마우스 휠로도 확대할 수 있습니다.</p>
+  ${[["선택 / 배선 / 이동","V · W · H"],["회전 / 복제 / 삭제","R · D · Delete"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 검색","F · /"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
+  <p>논리 부품에는 5 V 전원이 내장됩니다. 접지가 없으면 첫 직류 전원의 음극을 0 V로 둡니다.</p>
+</div>`;

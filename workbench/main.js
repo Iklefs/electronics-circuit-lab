@@ -1,0 +1,666 @@
+import {openWorkspace} from "./workspace.js";
+import {createRunner} from "./runner.js";
+import Solver from "../simulation/worker.js?worker&inline";
+import { catalog, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
+import { draw, pathOf, esc } from "./draw.js";
+import { icon } from "./art.js";
+import { fields, library, metrics, shortcuts, toolButtons } from "./panels.js";
+
+const $ = s=>document.querySelector(s);
+const board=$("#board"), main=$("main"), dialog=$("#dialog");
+const recovery=$("#recovery");
+const largePortrait="(min-width:901px) and (max-width:1100px) and (orientation:portrait) and (any-pointer:coarse)";
+const mobile=matchMedia("(max-width:900px), "+largePortrait);
+const bottomInspector=matchMedia("(min-width:621px) and (max-width:900px) and (min-height:760px), "+largePortrait);
+let doc=examples.led(), selected="R1", mode="select",start=null, running=true;
+let frame, nets=new Map(), endpoints, problem="",faults=new Set(),rev=0;
+let past=[], future=[], pointer, space=false, messageTimer;
+let camera={x:0,y:0,k:1}, autoFit=true;
+let workspace,unsaved=false;
+const localView=()=>({selected:selected??null,camera:{...camera},autoFit});
+const snapshot=()=>({doc:structuredClone(doc),view:localView()});
+const stamp=time=>time ? new Date(time).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"이전 버전";
+const all=()=>[...doc.parts,...doc.wires];
+const selection=()=>all().find(p=>p.id===selected);
+function newId(prefix) {
+  const ids=new Set(all().map(p=>p.id));
+  let n=1;
+  while(ids.has(prefix+n)) n++;
+  return prefix+n;
+}
+function notice(s="") {
+  clearTimeout(messageTimer);
+  const el=$("#notice");
+  el.hidden=!s;
+  el.textContent=s;
+  if (s) messageTimer=setTimeout(()=>notice(),3000);
+}
+function displayStorage(message="",retry=false) {
+  recovery.hidden=!message;
+  recovery.querySelector("span").textContent=message;
+  recovery.querySelector("[data-cmd=retry]").hidden=!retry;
+  recovery.querySelector("[data-cmd=backup]").hidden=!unsaved;
+  recovery.querySelector("[data-cmd=dismiss]").hidden=unsaved;
+}
+function previousRecord() {
+  return unsaved?workspace?.current:workspace?.previous;
+}
+function refreshRecoveryMenu() {
+  const record=previousRecord();
+  $("#previous").hidden=!record;
+  if(record) {
+    $("#previous small").textContent=record.doc.name;
+    $("#previous time").textContent=stamp(record.time);
+  }
+}
+function storageFailed(error) {
+  unsaved=true;
+  $("#saved").textContent="저장 안 됨";
+  const conflict=error.name==="ConflictError";
+  const message=conflict?"다른 탭의 저장본이 바뀌었습니다. 이 탭의 작업을 파일로 보관하세요.":
+    error.name==="QuotaExceededError"?"저장 공간이 부족해 마지막 변경을 저장하지 못했습니다.":"자동 저장을 사용할 수 없습니다. 작업을 파일로 보관하세요.";
+  displayStorage(message,!conflict);
+}
+function saveLocal() {
+  try {
+    workspace??=openWorkspace(localStorage);
+    workspace.save(doc,localView());
+    unsaved=false;
+    displayStorage();
+    $("#saved").innerHTML=icon("check",16)+"자동 저장됨";
+  } catch(error) { storageFailed(error); }
+}
+function setProject(next,layout) {
+  doc=next;
+  selected=layout?layout.selected:(doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
+  if(!selection()) selected=null;
+  if(layout && !layout.autoFit) {
+    camera={...layout.camera};autoFit=false;view();
+  } else fit();
+}
+function restoreLocal() {
+  try {
+    workspace=openWorkspace(localStorage);
+    const {current,damaged}=workspace;
+    if(current) {
+      setProject(structuredClone(current.doc),current.view);
+      $("#saved").textContent="저장본 복원됨";
+      if(damaged) displayStorage(`손상된 저장본이 있어 ${stamp(current.time)}의 회로를 복원했습니다. 이후 수정은 확인할 수 없습니다.`);
+    } else if(damaged) displayStorage("자동 저장본을 읽지 못했습니다. 예제를 열었습니다. 저장해 둔 파일을 열어 주세요.");
+  } catch(error) {storageFailed(error);}
+}
+window.addEventListener("pagehide",()=>{
+  if(!unsaved) try {workspace?.remember(localView());} catch { /* the circuit is already saved */ }
+});
+function renderBoard() {
+  const out=draw(doc,selected,frame,nets,start);
+  endpoints=out.endpoints;
+  const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
+  $("#parts").innerHTML=out.parts;
+  $("#wires").innerHTML=out.wires;
+  if(faults.size) for(const el of board.querySelectorAll("[data-part]")) {
+    if(faults.has(el.dataset.part)) el.classList.add("fault");
+  }
+  if (active) for (const kind of ["part","wire","pin"]) {
+    if (active[kind]) board.querySelector(`[data-${kind}="${active[kind]}"]`)?.focus({preventScroll:true});
+  }
+  if (!start) $("#pending").removeAttribute("d");
+  $("#empty-board").hidden=doc.parts.length!==0;
+}
+function readings() {
+  $("#metrics").innerHTML=metrics(selection(),frame,nets,running,problem);
+  $("#diagnostic").hidden=!problem;
+  $("#diagnostic span").textContent=problem;
+  const target=[...faults][0];
+  $("#diagnostic button").hidden=!target;
+  if(target) $("#diagnostic button").textContent=target+" 보기";
+  const state=problem?"계산 오류":!running?"정지됨":!doc.parts.length?"준비됨":frame?"실행 중":"계산 중";
+  $("#status").innerHTML='<em></em>'+state;
+  $("#status").className=problem?"bad":frame&&running?"live":"";
+  $("#run").innerHTML=running?icon("pause",17)+"<span>정지</span>":icon("play",17)+"<span>실행</span>";
+  $("#run").title=running?"시뮬레이션 정지 (Space)":"시뮬레이션 실행 (Space)";
+  $("#run").setAttribute("aria-label",running?"정지":"실행");
+  $("#run").setAttribute("aria-pressed",String(running));
+}
+function paint() {
+  const item=selection();
+  $("#title").textContent=doc.name;
+  document.title=doc.name+" · 회로 실험실 0.1";
+  $("#counts").textContent=`부품 ${doc.parts.length}개   ·   배선 ${doc.wires.length}개`;
+  $("#fields").innerHTML=fields(item);
+  $("#properties").classList.toggle("no-item",!item);
+  const wiring=start?"연결할 두 번째 단자를 누르세요.":"연결할 첫 번째 단자를 누르세요.";
+  const guide=$("#wiring-guide");
+  guide.hidden=!doc.parts.length || (!start && mode!=="wire");
+  guide.querySelector("span").textContent=wiring;
+  $("#hint").textContent=mode==="hand"?"캔버스를 끌어 이동하세요.":item?.type==="resistor"?"저항값을 바꿔 전류의 변화를 확인하세요.":doc.parts.some(p=>p.type==="switch")?"스위치를 눌러 LED의 반응을 확인하세요.":"부품을 선택해 속성과 측정값을 확인하세요.";
+  for(const b of $("#tools").querySelectorAll("button")) {
+    const cmd=b.dataset.cmd;
+    if(["select","hand","wire"].includes(cmd)) b.setAttribute("aria-pressed",String(mode===cmd));
+    else b.disabled=cmd==="undo"?!past.length:cmd==="redo"?!future.length:cmd==="delete"?!item:!item?.type;
+  }
+  board.dataset.tool=mode;
+  renderBoard(); readings();
+}
+const failures={
+  WORKER_FAILURE:"계산 엔진을 시작할 수 없습니다. 실행을 다시 시도하세요.",
+  VOLTAGE_CONFLICT:"전압 조건이 충돌합니다. 전원 양단이 직접 연결됐는지 확인하세요.",
+  SINGULAR_NETWORK:"계산할 수 없는 연결입니다. 배선과 저항값을 확인하세요.",
+  NON_CONVERGENCE:"출력이 안정되지 않습니다. 되먹임 연결을 확인하세요.",
+  NUMBER_RANGE:"계산 범위를 벗어났습니다. 입력값은 유지됩니다.",
+  INVALID_NUMBER:"숫자 형식을 확인하세요.", INVALID_UNIT:"단위를 확인하세요.",
+  UNBALANCED_CURRENT:"전류 계산 오차가 큽니다. 부품값을 확인하세요.",
+};
+const runner=createRunner(Solver,(result,error)=>{
+  frame=result;
+  if(error) {
+    const ids=new Set([error.part,...(error.parts??[])]);
+    // A shared net includes healthy loads. Prefer the solver's specific
+    // branch and only fall back to connected terminals for net-only errors.
+    if(!error.part && !error.parts?.length) {
+      const nodes=new Set(error.nets??[error.net]);
+      for(const [pin,node] of nets) if(nodes.has(node) && pin!=="reference") ids.add(pin.split(":")[0]);
+    }
+    faults=new Set(doc.parts.filter(p=>ids.has(p.id)).map(p=>p.id));
+    const affected=[...faults].slice(0,3).join(", ")+(faults.size>3?` 외 ${faults.size-3}개`:"");
+    problem=(affected?affected+" · ":"")+(failures[error.code]||"회로를 계산할 수 없습니다. 연결을 확인하세요.");
+    notice();
+  } else if(Object.values(frame.parts).some(p=>p.overRating)) notice("LED 정격 전류 20 mA를 초과했습니다.");
+  renderBoard(); readings();
+});
+function simulate() {
+  frame=null;problem="";faults.clear();notice();
+  if (!running || !doc.parts.length) {
+    runner.stop();nets=new Map();return;
+  }
+  const {model,nets:map}=netlist(doc,String(++rev));
+  nets=map;
+  runner.run(model);
+}
+function commit(before,compute=true) {
+  past.push(before); future=[]; start=null;
+  saveLocal();
+  if (compute) simulate();
+  paint();
+}
+function change(edit,compute=true) {
+  const before=snapshot();
+  edit(); commit(before,compute);
+}
+function historyStep(undo) {
+  const from=undo?past:future;
+  if(!from.length) return;
+  (undo?future:past).push({doc,view:localView()});
+  const previous=from.pop();
+  setProject(previous.doc,previous.view);
+  start=null;
+  simulate(); saveLocal(); paint();
+}
+function view() {
+  const {x,y,k}=camera;
+  const tx=board.clientWidth/2-x*k,ty=board.clientHeight/2-y*k;
+  $("#world").setAttribute("transform",`translate(${tx} ${ty}) scale(${k})`);
+  const dot=k<0.65?32:16;
+  $("#dots").setAttribute("patternTransform",`translate(${tx-1} ${ty-1}) scale(${dot*k/16})`);
+  $("#percent").textContent=Math.round(k*100)+"%";
+}
+function fit() {
+  autoFit=true;
+  let minX=doc.parts[0]?.x??0,minY=doc.parts[0]?.y??0,maxX=minX,maxY=minY;
+  for (const {x,y} of doc.parts) {
+    minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+    minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+  }
+  const w=maxX-minX+228,h=maxY-minY+166;
+  const k=Math.min(1.22,(board.clientWidth-(mobile.matches?10:36))/w,(board.clientHeight-155)/h);
+  camera={x:(minX+maxX)/2,y:(minY+maxY)/2+8,k:doc.parts.length?Math.max(.05,Math.floor(k*100)/100):1};
+  view();
+}
+function world(e) {
+  const b=board.getBoundingClientRect();
+  return {x:(e.clientX-b.left-b.width/2)/camera.k+camera.x,y:(e.clientY-b.top-b.height/2)/camera.k+camera.y};
+}
+const clampZoom=k=>Math.min(4,Math.max(.05,k));
+function zoom(k,e) {
+  const p=e?world(e):camera;
+  k=clampZoom(k);
+  const ratio=camera.k/k;
+  camera={x:p.x-(p.x-camera.x)*ratio,y:p.y-(p.y-camera.y)*ratio,k};
+  autoFit=false; view();
+}
+function panel(side) {
+  if(side==="properties" && bottomInspector.matches) {
+    main.classList.toggle("collapse-inspector");
+  } else if(mobile.matches) main.dataset.panel=main.dataset.panel===side?"":side;
+  else main.classList.toggle("hide-"+side);
+}
+function findPart({focus=true}={}) {
+  main.classList.remove("hide-library");
+  if(mobile.matches) main.dataset.panel="library";
+  if(focus) $("#search").focus({preventScroll:true});
+}
+function chooseTool(t) {start=null;mode=t;paint();}
+function add(type,point,copy) {
+  const id=newId(catalog[type].ref);
+  const p=copy?{...copy,id,x:copy.x+32,y:copy.y+96}:make(type,id,point?.x??camera.x,point?.y??camera.y);
+  if(!point) {
+    const free=(x,y)=>!doc.parts.some(b=>Math.abs(b.x-x)<144 && Math.abs(b.y-y)<112);
+    let n=1;
+    const base={...p};
+    while(!free(p.x,p.y)) {
+      const ring=Math.ceil(n/8), a=-n*Math.PI/4;
+      p.x=grid(base.x+ring*256*Math.cos(a));p.y=grid(base.y+ring*208*Math.sin(a));n++;
+    }
+  }
+  mode="select"; main.dataset.panel="";
+  change(()=>{
+    selected=id; doc.parts.push(p);
+    if (!point || Math.abs(p.x-camera.x)*camera.k>board.clientWidth/2-50) fit();
+  });
+}
+function connect(pin) {
+  if (!start) {start=pin;selected=null;paint();return;}
+  const a=start,b=pin;
+  start=null;
+  if(a===b || doc.wires.some(w=>(w.a===a&&w.b===b)||(w.b===a&&w.a===b))) {paint();return;}
+  change(()=>{
+    selected=newId("W");
+    doc.wires.push({id:selected,a,b});
+  });
+}
+function activate(id) {
+  selected=id;
+  const p=selection();
+  if(p?.bit!==undefined) change(()=>{p.bit=!p.bit;});
+  else paint();
+}
+function remove() {
+  if(!selected) return;
+  change(()=>{
+    doc.parts=doc.parts.filter(p=>p.id!==selected);
+    doc.wires=doc.wires.filter(w=>w.id!==selected && ![w.a,w.b].some(key=>key.startsWith(selected+":")));
+    selected=null;
+  });
+}
+function save() {
+  const link=document.createElement("a");
+  link.download=doc.name+".json";
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  notice("회로 파일 다운로드를 시작했습니다.");
+}
+function modal(title,html,action) {
+  $("#dialog h2").textContent=title;
+  $("#content").innerHTML=html;
+  dialog.returnValue="";
+  dialog.onclose=()=>{ if (dialog.returnValue==="ok") action?.(); };
+  dialog.showModal();
+}
+function loadCircuit(next,layout) {
+  mode="select";main.dataset.panel="";
+  change(()=>setProject(next,layout));
+}
+function command(cmd) {
+  const p=selection();
+  switch(cmd) {
+    case "library": case "properties": return panel(cmd);
+    case "select": case "wire": case "hand": return chooseTool(cmd);
+    case "cancel-wire":return chooseTool("select");
+    case "find-part":return findPart({focus:!mobile.matches && !matchMedia("(pointer:coarse)").matches});
+    case "rotate": if(p?.type) change(()=>{p.rotation=(p.rotation+1)%4;},false); break;
+    case "duplicate": if(p?.type) add(p.type,null,p); break;
+    case "delete": remove(); break;
+    case "undo":case "redo": historyStep(cmd==="undo"); break;
+    case "in":case "out":zoom(camera.k*(cmd==="in"?1.2:1/1.2));break;
+    case "actual":zoom(1);break;
+    case "fit":fit();break;
+    case "save":case "backup":save();break;
+    case "retry":saveLocal();break;
+    case "dismiss":displayStorage();break;
+    case "fault": {
+      const target=doc.parts.find(p=>faults.has(p.id));
+      if(target) {
+        selected=target.id;start=null;mode="select";main.dataset.panel="";
+        camera={...camera,x:target.x,y:target.y};
+        autoFit=false;view();paint();
+        board.querySelector(`[data-part="${selected}"]`)?.focus({preventScroll:true});
+      }
+      break;
+    }
+    case "previous": {
+      const record=previousRecord();
+      if(record) {
+        loadCircuit(structuredClone(record.doc),record.view);
+        notice("이전 저장본을 열었습니다. 실행 취소로 돌아갈 수 있습니다.");
+      }
+      break;
+    }
+    case "open":$("#file").click();break;
+    case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "close":dialog.close("cancel");break;
+    case "help":modal("사용법과 단축키",shortcuts);break;
+    case "rename":
+      modal("회로 이름",`<input id="rename" class="lab-field" value="${esc(doc.name)}" required><button class="lab-button" data-kind="primary" value="ok">변경</button>`,()=>{
+        const name=$("#rename").value.trim();
+        if (name) change(()=>{doc.name=name;},false);
+      });
+      $("#rename").select();break;
+    case "run":running=!running; simulate();paint();break;
+  }
+}
+
+function editValue() {
+  const input=$("#value");
+  if (!input) return;
+  const part=selection();
+  try {
+    const value=checkedValue(input.value,catalog[part.type].unit);
+    if (value!==part.value) change(()=>{part.value=value;});
+    else paint();
+  } catch {
+    const unit=catalog[part.type].unit;
+    $("#error").textContent=`숫자와 단위를 확인하세요. 현재 적용값은 ${part.value} ${unit}입니다.`;
+    input.setAttribute("aria-invalid","true");
+    input.focus();
+  }
+}
+// A click on a preset should not be lost when the input blurs and is rebuilt.
+$("#fields").addEventListener("pointerdown",e=>{
+  if (e.target.closest("[data-preset]")) e.preventDefault();
+});
+$("#fields").addEventListener("submit",e=>{e.preventDefault();editValue();});
+$("#fields").addEventListener("change",e=>{if(e.target.id==="value") editValue();});
+$("#file").onchange=async e=>{
+  const file=e.target.files[0]; e.target.value="";
+  if(!file) return;
+  try {loadCircuit(restore(JSON.parse(await file.text()))); notice("회로를 열었습니다.");}
+  catch {notice("회로 파일을 읽을 수 없습니다. 현재 회로를 유지합니다.");}
+};
+function menu(open) {
+  if(open) refreshRecoveryMenu();
+  $("#menu").hidden=!open;
+  $("#project").setAttribute("aria-expanded",String(open));
+}
+document.addEventListener("click",e=>{
+  if(e.target.closest("#project")) {menu($("#menu").hidden);return;}
+  menu(false);
+  const b=e.target.closest("button");
+  if(!b) return;
+  if(b.dataset.cmd) command(b.dataset.cmd);
+  if(b.dataset.preset) change(()=>{selection().value=b.dataset.preset;});
+  if(b.dataset.bit!==undefined) change(()=>{selection().bit=b.dataset.bit==="1";});
+});
+$("#run").onclick=()=>command("run");
+$("#search").oninput=e=>{$("#catalog").innerHTML=library(e.target.value);};
+
+for(const el of document.querySelectorAll("i[data-icon]")) el.outerHTML=icon(el.dataset.icon);
+$("#tools").innerHTML=toolButtons;
+$("#catalog").innerHTML=library("");
+for(const b of document.querySelectorAll("button[title]")) b.setAttribute("aria-label",b.title);
+
+// The circuit stays at the same point between both fingers while the view changes.
+const touches=new Map();
+let pinch=null;
+let firstTouch=null;
+function touchPair() {
+  const [a,b]=touches.values();
+  return {
+    clientX:(a.clientX+b.clientX)/2,
+    clientY:(a.clientY+b.clientY)/2,
+    distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)),
+  };
+}
+function startPinch() {
+  const pair=touchPair();
+  pinch={anchor:world(pair),scale:camera.k,distance:pair.distance};
+}
+function beginTouch(e) {
+  if(pointer && !touches.size) return true;
+  board.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId,e);
+  if(touches.size===1) {
+    firstTouch={selected,start};
+    return false;
+  }
+  if(touches.size===2) {
+    // A second finger can arrive after a component drag or a wire preview began.
+    if(pointer?.before) doc=pointer.before.doc;
+    pointer=null;
+    selected=firstTouch.selected;
+    start=firstTouch.start;
+    $("#pending").removeAttribute("d");
+    paint();
+    startPinch();
+    board.classList.add("moving");
+  }
+  return true;
+}
+function moveTouch(e) {
+  touches.set(e.pointerId,e);
+  if(!pinch) return false;
+  if(touches.size===2) {
+    const pair=touchPair();
+    const k=clampZoom(pinch.scale*pair.distance/pinch.distance);
+    const b=board.getBoundingClientRect();
+    camera={
+      x:pinch.anchor.x-(pair.clientX-b.left-b.width/2)/k,
+      y:pinch.anchor.y-(pair.clientY-b.top-b.height/2)/k,
+      k,
+    };
+    autoFit=false;
+    view();
+  }
+  return true;
+}
+function endTouch(e) {
+  touches.delete(e.pointerId);
+  if(!pinch) return false;
+  if(touches.size>1) {
+    startPinch();
+  } else if(!touches.size) {
+    pinch=null;
+    board.classList.remove("moving");
+  }
+  // Ignore the remaining finger until it lifts so a pinch never toggles a switch.
+  return true;
+}
+
+function targetAt(e) {
+  const hit=document.elementFromPoint(e.clientX,e.clientY);
+  const target=hit?.closest("[data-pin],[data-wire],[data-part]")?.dataset??{};
+  if(e.pointerType!=="touch" || !board.contains(hit)) return target;
+  // Keep a finger-sized target at normal zoom. Resolve close gate inputs by distance.
+  const pt=world(e);
+  let closest=null;
+  let limit=22/camera.k;
+  if(target.part && !start && mode==="select") {
+    const part=doc.parts.find(p=>p.id===target.part);
+    if(part) limit=Math.min(limit,Math.hypot(part.x-pt.x,part.y-pt.y));
+  }
+  for(const pin of endpoints.values()) {
+    const distance=Math.hypot(pt.x-pin.x,pt.y-pin.y);
+    if(distance<=limit) {
+      closest=pin.key;
+      limit=distance;
+    }
+  }
+  return closest?{pin:closest}:target;
+}
+function cancelPointer() {
+  if(pointer?.before) doc=pointer.before.doc;
+  pointer?.ghost?.remove();
+  pointer=null;
+  touches.clear();
+  pinch=null;
+  start=null;
+  board.classList.remove("moving");
+  paint();
+}
+function begin(e,action) {
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,action};
+  e.preventDefault();
+}
+let dragged=false;
+$("#catalog").onpointerdown=e=>{
+  const b=e.target.closest("[data-add]");
+  dragged=false;
+  if(b && e.button===0 && e.pointerType!=="touch") {
+    begin(e,"add");pointer.type=b.dataset.add;
+  }
+};
+$("#catalog").onclick=e=>{
+  const b=e.target.closest("[data-add]");
+  if(b && !dragged) add(b.dataset.add);
+  dragged=false;
+};
+board.onpointerdown=e=>{
+  if(e.button===2 || ((pointer || touches.size) && e.pointerType!=="touch")) return;
+  if(main.dataset.panel) {main.dataset.panel="";return;}
+  if(e.pointerType==="touch" && beginTouch(e)) return;
+  menu(false);board.focus({preventScroll:true});
+  const {part,wire,pin}=targetAt(e);
+  if(space || mode==="hand" || e.button===1) {begin(e,"pan");if(space)space="pan";}
+  else if(pin) {
+    if(start && e.pointerType==="touch") {
+      begin(e,"finish-wire");
+      pointer.pin=pin;
+    } else {
+      begin(e,start?"done":"connect");
+      connect(pin);
+    }
+  } else if(start) {begin(e,"pan");}
+  else if(part && mode==="select") {
+    begin(e,"part");selected=part;
+    pointer.before=snapshot();
+    const p=selection();pointer.ox=p.x;pointer.oy=p.y;
+  } else if(wire) {
+    begin(e,"done");selected=wire;paint();
+  } else begin(e,"pan");
+};
+window.addEventListener("pointermove",e=>{
+  if(touches.has(e.pointerId) && moveTouch(e)) return;
+  if(start && pointer?.action!=="pan") {
+    const a=endpoints.get(start);
+    const pin=targetAt(e).pin;
+    board.querySelector(".candidate")?.classList.remove("candidate");
+    if(pin && pin!==start) board.querySelector(`[data-pin="${pin}"]`)?.classList.add("candidate");
+    const b=endpoints.get(pin)||{...world(e),vertical:!a.vertical};
+    $("#pending").setAttribute("d",pathOf(route(a,b)));
+  }
+  if(!pointer || e.pointerId!==pointer.id) return;
+  const d=pointer, dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(!d.moved && Math.hypot(dx,dy)<(e.pointerType==="touch"?9:5)) return;
+  d.moved=true;
+  if(d.action==="add") {
+    dragged=true;
+    if(!d.ghost) {
+      d.ghost=document.createElement("div");
+      d.ghost.className="ghost";
+      d.ghost.textContent=catalog[d.type].name;
+      document.body.appendChild(d.ghost);
+    }
+    d.ghost.style.transform=`translate(${e.clientX+8}px,${e.clientY+10}px)`;
+  } else if(d.action==="part") {
+    const p=selection();
+    p.x=grid(d.ox+dx/camera.k);p.y=grid(d.oy+dy/camera.k);
+    autoFit=false;
+    renderBoard();
+  } else if(d.action==="pan") {
+    camera.x-=dx/camera.k;camera.y-=dy/camera.k;
+    d.x=e.clientX;d.y=e.clientY;autoFit=false;
+    board.classList.add("moving");view();
+  }
+});
+window.addEventListener("pointerup",e=>{
+  if(touches.has(e.pointerId) && endTouch(e)) return;
+  if(!pointer || e.pointerId!==pointer.id) return;
+  const d=pointer; pointer=null;
+  board.classList.remove("moving");
+  if(d.action==="add") {
+    d.ghost?.remove();
+    if(d.moved && document.elementFromPoint(e.clientX,e.clientY)?.closest("#board")) add(d.type,world(e));
+  }
+  if(d.action==="finish-wire" || d.action==="connect") {
+    const pin=d.moved?targetAt(e).pin:d.pin;
+    if(pin) connect(pin);
+    else if(e.pointerType==="touch") $("#pending").removeAttribute("d");
+  }
+  if(d.action==="part") {
+    if(d.moved) commit(d.before,false);
+    else activate(selected);
+  }
+  if(d.action==="pan" && !d.moved) {selected=null;start=null;paint();}
+});
+window.addEventListener("pointercancel",e=>{
+  if(touches.has(e.pointerId) || e.pointerId===pointer?.id) cancelPointer();
+});
+board.addEventListener("wheel",e=>{
+  e.preventDefault();
+  zoom(camera.k*Math.exp(-e.deltaY*.0015),e);
+},{passive:false});
+window.addEventListener("keydown",e=>{
+  if(e.isComposing || dialog.open) return;
+  if(e.key==="Escape") {
+    if(e.target=== $("#value")) {e.target.value=selection().value;paint();}
+    if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");}
+    menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
+  }
+  const k=e.key.toLowerCase();
+  if(e.target.matches("input,textarea")) {
+    if((e.ctrlKey||e.metaKey) && (k==="s"||k==="o")) {
+      e.preventDefault();
+      if(e.target.id==="value") {
+        e.target.blur();
+        if($("#value")?.getAttribute("aria-invalid")==="true") return;
+      }
+      command(k==="s"?"save":"open");
+    }
+    return;
+  }
+  if(pointer || touches.size) return;
+  if(e.ctrlKey||e.metaKey) {
+    const c={z:e.shiftKey?"redo":"undo",y:"redo",s:"save",o:"open"}[k];
+    if(c){e.preventDefault();command(c);}
+    return;
+  }
+  if(e.key==="Enter") {
+    const {pin,part,wire}=e.target.dataset;
+    if(pin) connect(pin);
+    else if(part||wire) activate(part||wire);
+    else return;
+    e.preventDefault();
+    board.querySelector(`[data-${pin?"pin":part?"part":"wire"}="${pin||part||wire}"]`)?.focus();
+    return;
+  }
+  if(e.code==="Space" && !e.target.matches("button,summary")) {
+    e.preventDefault(); if(!e.repeat) space=true;return;
+  }
+  if(k==="/") {
+    e.preventDefault();
+    findPart();
+    return;
+  }
+  if(k.startsWith("arrow") && selection()?.type) {
+    e.preventDefault();const n=e.shiftKey?160:16;
+    change(()=>{const p=selection();p.x+=k==="arrowleft"?-n:k==="arrowright"?n:0;p.y+=k==="arrowup"?-n:k==="arrowdown"?n:0;},false);
+    return;
+  }
+  const cmd=({v:"select",w:"wire",h:"hand",r:"rotate",d:"duplicate",f:"fit",delete:"delete",backspace:"delete","?":"help"})[k];
+  if(cmd) {e.preventDefault();command(cmd);}
+});
+window.addEventListener("keyup",e=>{
+  if(e.code==="Space" && space){if(space===true) command("run");space=false;}
+});
+window.addEventListener("blur",()=>{space=false;if(pointer || touches.size) cancelPointer();});
+function layoutChanged() {
+  if(pointer || touches.size) cancelPointer();
+  const focus=document.activeElement;
+  if(mobile.matches && $("#library").contains(focus)) main.dataset.panel="library";
+  else if(mobile.matches && !bottomInspector.matches && $("#properties").contains(focus)) main.dataset.panel="properties";
+  else main.dataset.panel="";
+}
+mobile.addEventListener("change",layoutChanged);
+bottomInspector.addEventListener("change",layoutChanged);
+new ResizeObserver(()=>autoFit?fit():view()).observe(board);
+restoreLocal();simulate();paint();autoFit?fit():view();

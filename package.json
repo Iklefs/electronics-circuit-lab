@@ -1,0 +1,26 @@
+{
+  "name": "electronics-circuit-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --base ./",
+    "preview": "vite preview",
+    "test": "node --test simulation/*.test.js workbench/*.test.js",
+    "build:simulation": "vite build --config simulation/vite.config.js",
+    "simulate": "node simulation/run.mjs",
+    "bench:simulation": "node simulation/bench.mjs",
+    "demo:accumulator": "node simulation/examples/accumulator.mjs",
+    "build:portable": "node scripts/portable.mjs",
+    "bench:workbench": "npm run build:portable && node scripts/bench-workbench.cjs",
+    "test:workbench": "npm run build:portable && node scripts/test-workbench.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "vite": "8.2.2"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0"
+  }
+}

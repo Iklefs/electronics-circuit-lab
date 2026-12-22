@@ -1,0 +1,70 @@
+import { catalog, pins, route } from "./circuit.js";
+import { symbol } from "./art.js";
+import { D } from "../simulation/model.js";
+
+export const esc = s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+export const pathOf = points => points.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join("");
+export function format(value, unit) {
+  if (value==null) return "—";
+  const v=new D(value);
+  const scale=v.isZero()?0:Math.floor(v.e/3)*3;
+  const prefix=({"-9":"n","-6":"µ","-3":"m",0:"",3:"k",6:"M"})[scale];
+  if (prefix===undefined) return v.toExponential(2)+" "+unit;
+  return v.div("1e"+scale).toFixed(2)+" "+prefix+unit;
+}
+export const levelOf = v => v==null ? "X" : new D(v).lte("1.5") ? "0" : new D(v).gte("3.5") ? "1" : "X";
+export function potential(frame,nets,key) {
+  const n=frame?.nodes[nets.get(key)];
+  return n?.ref===frame?.nodes[nets.get("reference")]?.ref ? n?.volts : null;
+}
+const text = (x,y,s,cls="",a="middle")=>`<text x="${x}" y="${y}" class="${cls}" text-anchor="${a}">${esc(s)}</text>`;
+const mono = (p,def)=>p.value!==undefined ? p.value+(/[a-zA-Zµμ]$/.test(p.value)?"":" ")+def.unit : "";
+function labels(p,lit) {
+  const {type,id}=p, def=catalog[type];
+  if (type==="junction") return text(0,-20,id,"ref");
+  if (type==="ground") return text(0,64,"GND","sub");
+  const value=type==="led"?"LED":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
+  if (p.rotation%2) {
+    const left=type==="dc", x=left?-50:54,align=left?"end":"start";
+    return text(x,value?-5:5,id,"ref",align)+(value?text(x,18,value,lit?"lit":"sub",align):"");
+  }
+  if (type==="switch") {
+    return text(0,39,id,"ref")+
+      `<g class="toggle" transform="translate(0,62)"><rect x="-32" y="-13" width="64" height="26" rx="13" fill="${p.bit?"#d1faeb":"#e3e8f0"}"/><circle cx="-17" r="4" fill="${p.bit?"#008860":"#718093"}"/>${text(6,5,value,p.bit?"lit":"sub")}</g>`;
+  }
+  if (value) return text(0,-50,id,"ref")+text(0,61,value,"sub");
+  return text(0,-49,id,"ref");
+}
+function body(p,selected,reading,v) {
+  const {type,id,x,y,rotation}=p;
+  const on=type==="led" && Number(reading?.amps)>0;
+  const level=type==="input" ? String(+p.bit) : levelOf(v);
+  const small=type==="junction", ground=type==="ground";
+  const h=small?22:type==="resistor"||type==="switch"?32:46, w=small?22:ground?34:76;
+  const button=p.bit!==undefined;
+  return `<g data-part="${id}" class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${catalog[type].name} ${id}" tabindex="0">
+    <g transform="rotate(${rotation*90})">
+      <rect class="hit" x="${-w}" y="${ground?-10:-h}" width="${w*2}" height="${ground?64:h*2}" rx="9"/>
+      ${on?`<circle r="70" fill="url(#halo)" opacity="${Math.min(1,.28+Number(reading.relativeLight)*1.65)}"/>`:""}
+      <g class="symbol" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.4">
+        ${symbol(type,p.bit||on,level)}
+      </g>
+    </g>
+    ${labels(p,on)}
+  </g>`;
+}
+export function draw(doc,selected,frame,nets,start) {
+  const endpoints=new Map(), linked=new Set();
+  for (const p of doc.parts) for (const t of pins(p)) endpoints.set(t.key,t);
+  const wires=doc.wires.map(w=>{
+    const a=endpoints.get(w.a),b=endpoints.get(w.b);
+    linked.add(w.a); linked.add(w.b);
+    const d=pathOf(route(a,b));
+    return `<g class="wire ${w.id===selected?"selected":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
+  }).join("");
+  const parts=doc.parts.map(p=>body(p,p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0"))).join("");
+  const terminals=[...endpoints.values()].map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
+    <circle r="14" fill="transparent"/><circle class="port" r="5"/>
+  </g>`).join("");
+  return {parts:parts+terminals,wires,endpoints};
+}

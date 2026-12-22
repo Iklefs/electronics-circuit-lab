@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "revision": "bank-1",
+  "ground": "g",
+  "chips": [
+    {
+      "id": "inverter",
+      "ports": ["VCC", "GND", "IN", "OUT"],
+      "parts": [
+        { "id": "U", "type": "not", "vcc": "VCC", "gnd": "GND", "inputs": ["IN"], "out": "OUT" }
+      ]
+    },
+    {
+      "id": "buffer",
+      "ports": ["VCC", "GND", "IN", "OUT"],
+      "parts": [
+        { "id": "U", "type": "buf", "vcc": "VCC", "gnd": "GND", "inputs": ["IN"], "out": "OUT" }
+      ]
+    }
+  ],
+  "parts": [
+    { "id": "s", "type": "dc", "p": "v", "n": "g", "value": "5 V" },
+    { "id": "a", "type": "dc", "p": "a", "n": "g", "value": "0 V" },
+    {
+      "id": "bank",
+      "type": "repeat",
+      "count": "1000000000000000000000000",
+      "model": "inverter",
+      "pins": { "VCC": "v", "GND": "g", "IN": "a", "OUT": null },
+      "overrides": [
+        { "index": "999999999999999999999999", "model": "buffer" }
+      ]
+    }
+  ],
+  "events": [
+    { "atNs": "1000000", "order": 0, "id": "a", "value": "5 V" }
+  ]
+}
