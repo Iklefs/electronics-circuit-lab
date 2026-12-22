@@ -62,9 +62,9 @@ export function draw(doc,selected,frame,nets,start) {
     const d=pathOf(route(a,b));
     return `<g class="wire ${w.id===selected?"selected":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
   }).join("");
-  const parts=doc.parts.map(p=>body(p,p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0"))).join("");
+  const parts=doc.parts.map(p=>body(p,p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0")));
   const terminals=[...endpoints.values()].map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
     <circle r="14" fill="transparent"/><circle class="port" r="5"/>
   </g>`).join("");
-  return {parts:parts+terminals,wires,endpoints};
+  return {parts,terminals,wires,endpoints};
 }

@@ -1,4 +1,4 @@
-import {openWorkspace} from "./workspace.js";
+import {openBrowserWorkspace} from "./workspace.js";
 import {createRunner} from "./runner.js";
 import Solver from "../simulation/worker.js?worker&inline";
 import { catalog, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
@@ -16,7 +16,7 @@ let doc=examples.led(), selected="R1", mode="select",start=null, running=true;
 let frame, nets=new Map(), endpoints, problem="",faults=new Set(),rev=0;
 let past=[], future=[], pointer, space=false, messageTimer;
 let camera={x:0,y:0,k:1}, autoFit=true;
-let workspace,unsaved=false;
+let workspace,unsaved=false,saveQueue=Promise.resolve(),pendingSaves=0;
 const localView=()=>({selected:selected??null,camera:{...camera},autoFit});
 const snapshot=()=>({doc:structuredClone(doc),view:localView()});
 const stamp=time=>time ? new Date(time).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"이전 버전";
@@ -58,17 +58,32 @@ function storageFailed(error) {
   $("#saved").textContent="저장 안 됨";
   const conflict=error.name==="ConflictError";
   const message=conflict?"다른 탭의 저장본이 바뀌었습니다. 이 탭의 작업을 파일로 보관하세요.":
-    error.name==="QuotaExceededError"?"저장 공간이 부족해 마지막 변경을 저장하지 못했습니다.":"자동 저장을 사용할 수 없습니다. 작업을 파일로 보관하세요.";
+    error.name==="QuotaExceededError"?"저장 공간이 부족해 마지막 변경을 저장하지 못했습니다.":
+    error.name==="AbortError"?"자동 저장이 중단됐습니다. 다시 저장하거나 파일로 보관하세요.":
+    "자동 저장을 사용할 수 없습니다. 작업을 파일로 보관하세요.";
   displayStorage(message,!conflict);
 }
 function saveLocal() {
-  try {
-    workspace??=openWorkspace(localStorage);
-    workspace.save(doc,localView());
-    unsaved=false;
-    displayStorage();
-    $("#saved").innerHTML=icon("check",16)+"자동 저장됨";
-  } catch(error) { storageFailed(error); }
+  // Capture the edit before yielding. A newer edit may arrive during a write.
+  const state=snapshot(),history={past:past.slice(),future:future.slice()};
+  pendingSaves++;
+  $("#saved").textContent="저장 중";
+  saveQueue=saveQueue.then(async()=>{
+    try {
+      workspace??=await openBrowserWorkspace();
+      await workspace.save(state.doc,state.view,history);
+      if(pendingSaves===1) {
+        unsaved=false;
+        displayStorage();
+        $("#saved").innerHTML=icon("check",16)+(workspace.durable?"자동 저장됨":"임시 저장됨");
+      }
+    } catch(error) {
+      if(pendingSaves===1) storageFailed(error);
+    } finally {
+      pendingSaves--;
+      if(!$("#menu").hidden) refreshRecoveryMenu();
+    }
+  });
 }
 function setProject(next,layout) {
   doc=next;
@@ -78,27 +93,42 @@ function setProject(next,layout) {
     camera={...layout.camera};autoFit=false;view();
   } else fit();
 }
-function restoreLocal() {
+async function restoreLocal() {
   try {
-    workspace=openWorkspace(localStorage);
-    const {current,damaged}=workspace;
+    workspace=await openBrowserWorkspace();
+    const {current,damaged,historyDamaged}=workspace;
+    ({past,future}=workspace.history);
     if(current) {
       setProject(structuredClone(current.doc),current.view);
       $("#saved").textContent="저장본 복원됨";
       if(damaged) displayStorage(`손상된 저장본이 있어 ${stamp(current.time)}의 회로를 복원했습니다. 이후 수정은 확인할 수 없습니다.`);
+      else if(historyDamaged) displayStorage("회로를 복원했지만 편집 이력이 손상되어 실행 취소와 다시 실행 기록을 열 수 없습니다.");
     } else if(damaged) displayStorage("자동 저장본을 읽지 못했습니다. 예제를 열었습니다. 저장해 둔 파일을 열어 주세요.");
   } catch(error) {storageFailed(error);}
 }
 window.addEventListener("pagehide",()=>{
-  if(!unsaved) try {workspace?.remember(localView());} catch { /* the circuit is already saved */ }
+  if(!unsaved && !pendingSaves) try {workspace?.remember(localView());} catch { /* the circuit is already saved */ }
 });
+let rendered;
 function renderBoard() {
   const out=draw(doc,selected,frame,nets,start);
   endpoints=out.endpoints;
   const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
-  $("#parts").innerHTML=out.parts;
-  $("#wires").innerHTML=out.wires;
-  if(faults.size) for(const el of board.querySelectorAll("[data-part]")) {
+  // A switch or a solver reply normally changes only a few symbols. Keep
+  // unchanged SVG nodes (and their keyboard focus) in place.
+  const layer=$("#parts");
+  if(rendered?.terminals!==out.terminals || rendered.parts.length!==out.parts.length) {
+    layer.innerHTML=out.parts.join("")+out.terminals;
+  } else {
+    out.parts.forEach((markup,i)=>{
+      if(markup!==rendered.parts[i]) layer.children[i].outerHTML=markup;
+    });
+    if(!start) layer.querySelector(".candidate")?.classList.remove("candidate");
+  }
+  if(rendered?.wires!==out.wires) $("#wires").innerHTML=out.wires;
+  rendered=out;
+  for(const el of layer.querySelectorAll(".fault")) el.classList.remove("fault");
+  if(faults.size) for(const el of layer.querySelectorAll("[data-part]")) {
     if(faults.has(el.dataset.part)) el.classList.add("fault");
   }
   if (active) for (const kind of ["part","wire","pin"]) {
@@ -117,6 +147,7 @@ function readings() {
   const state=problem?"계산 오류":!running?"정지됨":!doc.parts.length?"준비됨":frame?"실행 중":"계산 중";
   $("#status").innerHTML='<em></em>'+state;
   $("#status").className=problem?"bad":frame&&running?"live":"";
+  if($("#run").getAttribute("aria-pressed")===String(running)) return;
   $("#run").innerHTML=running?icon("pause",17)+"<span>정지</span>":icon("play",17)+"<span>실행</span>";
   $("#run").title=running?"시뮬레이션 정지 (Space)":"시뮬레이션 실행 (Space)";
   $("#run").setAttribute("aria-label",running?"정지":"실행");
@@ -192,7 +223,7 @@ function historyStep(undo) {
   if(!from.length) return;
   (undo?future:past).push({doc,view:localView()});
   const previous=from.pop();
-  setProject(previous.doc,previous.view);
+  setProject(structuredClone(previous.doc),previous.view);
   start=null;
   simulate(); saveLocal(); paint();
 }
@@ -282,6 +313,24 @@ function remove() {
     selected=null;
   });
 }
+// Keep the download path available even if file permissions are denied.
+$("#save-as").hidden=typeof window.showSaveFilePicker!=="function";
+async function saveAs() {
+  const name=doc.name+".json",json=JSON.stringify(doc,null,2);
+  let stream;
+  try {
+    const handle=await window.showSaveFilePicker({
+      suggestedName:name,types:[{description:"회로 파일",accept:{"application/json":[".json"]}}],
+    });
+    stream=await handle.createWritable();
+    await stream.write(json);
+    await stream.close();
+    notice("선택한 파일에 회로를 저장했습니다.");
+  } catch(error) {
+    await stream?.abort().catch(()=>{});
+    notice(error.name==="AbortError"?"파일 저장이 취소됐습니다.":"파일 저장을 완료하지 못했습니다. 저장 버튼으로 내려받으세요.");
+  }
+}
 function save() {
   const link=document.createElement("a");
   link.download=doc.name+".json";
@@ -315,6 +364,7 @@ function command(cmd) {
     case "in":case "out":zoom(camera.k*(cmd==="in"?1.2:1/1.2));break;
     case "actual":zoom(1);break;
     case "fit":fit();break;
+    case "save-as":return saveAs();
     case "save":case "backup":save();break;
     case "retry":saveLocal();break;
     case "dismiss":displayStorage();break;
@@ -663,4 +713,7 @@ function layoutChanged() {
 mobile.addEventListener("change",layoutChanged);
 bottomInspector.addEventListener("change",layoutChanged);
 new ResizeObserver(()=>autoFit?fit():view()).observe(board);
-restoreLocal();simulate();paint();autoFit?fit():view();
+document.body.inert=true;
+await restoreLocal();
+document.body.inert=false;
+simulate();paint();autoFit?fit():view();

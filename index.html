@@ -15,10 +15,11 @@
     </svg><span>회로 실험실</span></h1>
     <span class="divider"></span>
     <button id="project" aria-label="회로 메뉴와 예제" aria-controls="menu" aria-expanded="false"><b id="title"></b><i data-icon="down"></i></button>
-    <span id="saved"></span>
+    <span id="saved" role="status"></span>
     <div id="menu" hidden>
       <button data-cmd="rename"><i data-icon="edit"></i>이름 변경</button>
       <button data-cmd="blank"><i data-icon="new"></i>새 회로</button>
+      <button data-cmd="save-as" id="save-as" hidden><i data-icon="save"></i>다른 이름으로 저장…</button>
       <button data-cmd="previous" id="previous" hidden><i data-icon="undo"></i><span>이전 저장본 열기<small></small><time></time></span></button>
       <hr><small>예제 열기</small>
       <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>

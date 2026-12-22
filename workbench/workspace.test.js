@@ -110,3 +110,44 @@ test("PERF-02 reuse idle worker but reject stale results, errors and responses a
   workers.at(-1).reply();
   assert.deepEqual(results,["a","c","VOLTAGE_CONFLICT"]);
 });
+
+test("REL-01 both history stacks survive reopening without changing exported circuits",()=>{
+  const storage=memory(), ws=openWorkspace(storage);
+  const view={selected:"R1",camera:{x:-42,y:55,k:1.2},autoFit:false};
+  const past=[{doc:examples.blank(),view:null},{doc:examples.led(),view}];
+  const future=[{doc:examples.logic(),view:null}];
+  const doc=examples.led();
+  doc.parts[1].value="1.000e400";
+  ws.save(doc,view,{past,future});
+  const reopened=openWorkspace(storage);
+  assert.deepEqual(reopened.current.doc,doc);
+  assert.deepEqual(reopened.history,{past,future});
+  storage.full=true;
+  assert.throws(()=>reopened.save(examples.blank(),null,{past:[],future:[]}),{name:"QuotaExceededError"});
+  assert.deepEqual(openWorkspace(storage).history,{past,future});
+});
+
+test("REL-01 malformed history cannot replace the current circuit or supply invalid undo steps",()=>{
+  const storage=memory(), ws=openWorkspace(storage);
+  ws.save(examples.led());
+  ws.save(examples.logic(),null,{past:[{doc:examples.led(),view:null}],future:[]});
+  const key=ws.current.key, raw=JSON.parse(storage.getItem(key));
+  raw.history.past[0].doc.wires[0].a="R99:0";
+  storage.setItem(key,JSON.stringify(raw));
+  const reopened=openWorkspace(storage);
+  assert.deepEqual(reopened.current.doc,examples.logic());
+  assert.deepEqual(reopened.previous.doc,examples.led());
+  assert.equal(reopened.historyDamaged,true);
+  assert.deepEqual(reopened.history,{past:[],future:[]});
+});
+
+test("REL-01 existing two-slot saves open with empty stacks and keep the previous circuit",()=>{
+  const storage=memory();
+  for(const [key,seq,doc] of [["a",1,examples.logic()],["b",2,examples.led()]]) {
+    storage.setItem("circuit-lab:workspace:2:"+key,JSON.stringify({seq,time:seq,doc}));
+  }
+  const ws=openWorkspace(storage);
+  assert.deepEqual(ws.current.doc,examples.led());
+  assert.deepEqual(ws.previous.doc,examples.logic());
+  assert.deepEqual(ws.history,{past:[],future:[]});
+});

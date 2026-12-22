@@ -14,7 +14,7 @@
     "demo:accumulator": "node simulation/examples/accumulator.mjs",
     "build:portable": "node scripts/portable.mjs",
     "bench:workbench": "npm run build:portable && node scripts/bench-workbench.cjs",
-    "test:workbench": "npm run build:portable && node scripts/test-workbench.cjs"
+    "test:workbench": "npm run build:portable && node scripts/test-workbench.cjs && node scripts/test-restart.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1",

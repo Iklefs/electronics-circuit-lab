@@ -82,14 +82,195 @@ async function tabletFlow(page) {
   console.log("R8 PASS tablet pinch, switch, wiring, rotation and file round trip");
 }
 
+async function historyFlow(page) {
+  const {examples}=await import("../workbench/circuit.js");
+  const saved=()=>page.locator('#saved:text("자동 저장됨")').waitFor();
+  const ready=()=>page.locator("#status.live").waitFor();
+  const edit=async text=>{
+    await page.fill("#value",text);
+    await page.press("#value","Enter");
+  };
+  const check=async value=>{
+    await ready();
+    assert.equal(await page.inputValue("#value"),value);
+    assert.equal(await page.locator("[data-wire]").count(),5);
+    assert.equal(await page.locator("[data-part=R1].selected").count(),1);
+  };
+  await page.goto(url);
+  await ready();
+  const original=examples.led();
+  original.parts[1].value="220";
+  const legacy=JSON.stringify({seq:8,time:12345,doc:original});
+  await page.evaluate(raw=>localStorage.setItem("circuit-lab:workspace:2:a",raw),legacy);
+  await page.reload();
+  await check("220");
+  await page.click("[data-cmd=in]");
+  const scale=await page.innerText("#percent");
+  await edit("470");
+  await edit("680");
+  await page.click("[data-cmd=delete]");
+  await page.click("[data-cmd=undo]");
+  await saved();
+  await page.reload();
+  await check("680");
+  assert.equal(await page.innerText("#percent"),scale);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("circuit-lab:workspace:2:a")),legacy);
+  await page.keyboard.press("Control+Shift+z");
+  assert.equal(await page.locator("[data-part=R1]").count(),0);
+  await page.keyboard.press("Control+z");
+  await check("680");
+  await page.keyboard.press("Control+z");
+  await check("470");
+  await page.keyboard.press("Control+z");
+  await check("220");
+  await page.keyboard.press("Control+Shift+z");
+  await check("470");
+  await edit("1 k");
+  await saved();
+  await page.reload();
+  await check("1 k");
+  assert.ok(await page.isDisabled("[data-cmd=redo]"));
+  console.log("R9 PASS migration, undo/redo across reload, branch, selection and wiring");
+
+  // Abort after the snapshot write was queued but before the transaction commits.
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...args) {
+      const request=put.apply(this,args);
+      if(args[1]==="generation") {
+        IDBObjectStore.prototype.put=put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await edit("680");
+  await page.locator('#recovery span:text("중단")').waitFor();
+  await check("680");
+  const other=await page.context().newPage();
+  await other.goto(url);
+  await other.locator("#status.live").waitFor();
+  assert.equal(await other.inputValue("#value"),"1 k");
+  await page.click("[data-cmd=retry]");
+  await saved();
+  await other.fill("#value","220");
+  await other.press("#value","Enter");
+  await other.locator('#recovery span:text("다른 탭")').waitFor();
+  assert.equal(await other.inputValue("#value"),"220");
+  await other.close();
+  await page.reload();
+  await check("680");
+  await page.click("[data-cmd=undo]");
+  await check("1 k");
+  await saved();
+  console.log("R11 PASS aborted save, retry and stale tab conflict");
+
+  // Commit multiple changes in one task, before the first transaction returns.
+  await page.evaluate(()=>{
+    for(const value of ["680","470","220"]) {
+      const field=document.querySelector("#value");
+      field.value=value;
+      field.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+  });
+  await saved();
+  await page.reload();
+  await check("220");
+  for(const value of ["470","680","1 k"]) {
+    await page.click("[data-cmd=undo]");
+    await check(value);
+  }
+  await saved();
+  console.log("R14 PASS queued edits preserve order across reload");
+}
+
+async function interruptedExport(page) {
+  // Substitute only the picker. Abort a real browser file stream after write.
+  await page.addInitScript(()=>{
+    window.showSaveFilePicker=async()=>{
+      const root=await navigator.storage.getDirectory();
+      const handle=await root.getFileHandle("lab.json",{create:true});
+      window.readSaved=async()=>JSON.parse(await (await handle.getFile()).text());
+      if(!window.interrupt) return handle;
+      return {createWritable:async()=>{
+        const stream=await handle.createWritable();
+        return {
+          write:async data=>{await stream.write(data);throw Error("Interrupted");},
+          abort:()=>stream.abort(),
+        };
+      }};
+    };
+  });
+  await page.goto(url);
+  await page.locator("#status.live").waitFor();
+  const save=async()=>{
+    await page.click("#project");
+    await page.click("#save-as");
+  };
+  await save();
+  await page.locator('#notice:text("저장했습니다")').waitFor();
+  const before=await page.evaluate(()=>window.readSaved());
+  assert.equal(before.parts[1].value,"330");
+  await page.evaluate(()=>{window.interrupt=true;});
+  await page.fill("#value","470");
+  await page.press("#value","Enter");
+  await page.locator('#saved:text("자동 저장됨")').waitFor();
+  await save();
+  await page.locator('#notice:text("완료하지 못했습니다")').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.readSaved()),before);
+  assert.equal(await page.inputValue("#value"),"470");
+  await page.evaluate(()=>{window.interrupt=false;});
+  await save();
+  await page.locator('#notice:text("저장했습니다")').waitFor();
+  const after=await page.evaluate(()=>window.readSaved());
+  assert.equal(after.parts[1].value,"470");
+  assert.deepEqual(Object.keys(after).sort(),["format","name","parts","wires"]);
+  console.log("R12 PASS interrupted file write, old file intact and retry");
+}
+
+async function delayedResult(page) {
+  await page.addInitScript(()=>{
+    window.delayed=[];
+    window.Worker=class extends Worker {
+      postMessage(message,...args) {
+        if(window.hold && message.type==="load") {
+          const revision=message.document.revision;
+          window.delayed.push(()=>this.onmessage({data:{
+            type:"error",revision,diagnostic:{code:"VOLTAGE_CONFLICT",part:"V1"},
+          }}));
+        } else super.postMessage(message,...args);
+      }
+    };
+  });
+  await page.goto(url);
+  await page.locator("#status.live").waitFor();
+  await page.evaluate(()=>{window.hold=true;});
+  await page.fill("#value","680");
+  await page.press("#value","Enter");
+  await page.locator('#status:text("계산 중")').waitFor();
+  await page.click("#run");
+  await page.evaluate(()=>{window.delayed.shift()();});
+  assert.equal(await page.innerText("#status"),"정지됨");
+  assert.doesNotMatch(await page.innerText("#metrics"),/mA/);
+  await page.click("#run");
+  await page.evaluate(()=>{window.hold=false;});
+  await page.click("[data-cmd=undo]");
+  await page.locator("#status.live").waitFor();
+  await page.evaluate(()=>{window.delayed.shift()();});
+  assert.match(await page.innerText("#metrics"),/8\.82 mA/);
+  assert.ok(await page.isHidden("#diagnostic"));
+  console.log("R13 PASS stopped and superseded worker replies ignored");
+}
+
 async function test() {
   const browser=await chromium.launch({executablePath});
   const errors=[];
   async function open(options) {
-    const page=await browser.newPage(options);
+    const context=await browser.newContext(options);
+    const page=await context.newPage();
     page.setDefaultTimeout(5000);
     page.on("pageerror",e=>errors.push(e.message));
-    await page.route(url,r=>r.fulfill({path:file,contentType:"text/html"}));
+    await context.route(url,r=>r.fulfill({path:file,contentType:"text/html"}));
     return page;
   }
   try {
@@ -113,6 +294,7 @@ async function test() {
     await measured("13.04 mA");
     await value("1 kΩ");
     await measured("2.97 mA");
+    await page.locator('#saved:text("자동 저장됨")').waitFor();
     await page.reload();
     await measured("2.97 mA");
     assert.equal(await page.innerText("#percent"),zoom);
@@ -124,17 +306,19 @@ async function test() {
     await cmd("delete");
     await cmd("undo");
     await measured("2.97 mA");
+    await page.locator('#saved:text("자동 저장됨")').waitFor();
     assert.equal(await page.innerText("#percent"),zoom);
     assert.equal(await page.locator("[data-part=R1].selected").count(),1);
     console.log("R1 PASS previous snapshot, undo, selection and zoom");
 
     await page.evaluate(()=>{
-      const original=Storage.prototype.setItem;
-      window.resumeStorage=()=>{Storage.prototype.setItem=original;};
-      Storage.prototype.setItem=function(){throw new DOMException("Quota full","QuotaExceededError");};
+      const original=IDBObjectStore.prototype.put;
+      window.resumeStorage=()=>{IDBObjectStore.prototype.put=original;};
+      IDBObjectStore.prototype.put=function(){throw new DOMException("Quota full","QuotaExceededError");};
     });
     await value("470");
     await measured("6.25 mA");
+    await page.locator("#recovery").waitFor();
     assert.match(await page.innerText("#recovery"),/저장 공간/);
     assert.ok(await page.isVisible("#recovery"));
     const [download]=await Promise.all([page.waitForEvent("download"),cmd("backup")]);
@@ -143,17 +327,28 @@ async function test() {
     assert.ok(await page.isVisible("#recovery"));
     await page.evaluate(()=>window.resumeStorage());
     await cmd("retry");
+    await page.locator('#saved:text("자동 저장됨")').waitFor();
     assert.ok(await page.isHidden("#recovery"));
     await page.reload();
     await measured("6.25 mA");
     await page.setInputFiles("#file",{name:"corrupt.json",mimeType:"application/json",buffer:Buffer.from('{"format":')});
     await page.locator('#notice:text("읽을 수 없습니다")').waitFor();
     await measured("6.25 mA");
-    await page.evaluate(()=>{
-      const slots=Object.keys(localStorage).filter(key=>key.startsWith("circuit-lab:workspace:2:"));
-      slots.sort((a,b)=>JSON.parse(localStorage[b]).seq-JSON.parse(localStorage[a]).seq);
-      localStorage.setItem(slots[0],"{");
-    });
+    await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const request=indexedDB.open("circuit-lab:workspace");
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result;
+        const tx=db.transaction("snapshots","readwrite"),store=tx.objectStore("snapshots");
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onabort=()=>reject(tx.error);
+        const slots=["a","b"].map(id=>store.get("circuit-lab:workspace:2:"+id));
+        slots[1].onsuccess=()=>{
+          const [a,b]=slots.map(slot=>JSON.parse(slot.result));
+          store.put("{","circuit-lab:workspace:2:"+(a.seq>b.seq?"a":"b"));
+        };
+      };
+    }));
     await page.reload();
     await measured("2.97 mA");
     assert.match(await page.innerText("#recovery"),/복원했습니다/);
@@ -218,6 +413,10 @@ async function test() {
     await measured("15.15 mA");
     assert.equal(await page.locator("[data-wire]").count(),2);
     console.log("R6 PASS empty board, part search, wiring prompts, measurement and file round trip");
+
+    await historyFlow(await open());
+    await interruptedExport(await open());
+    await delayedResult(await open());
 
     const mobile=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     await mobile.goto(url);
