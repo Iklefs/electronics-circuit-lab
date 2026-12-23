@@ -2,9 +2,7 @@
 
 [정식 출시 로드맵](ROADMAP.md) · [검증 기록](VERIFICATION.md) · [제품 요구사항](PRD.md)
 
-> `develop`에서 추가한 다중 선택·혼합 신호 칩, 대형 회로 탐색·반복 모듈, 시간축·파형, 편집 이력 복구, **다른 이름으로 저장…**은 이 브랜치의 빌드에서 사용할 수 있습니다. 아래 공개 링크는 `main` 배포본입니다.
-
-## 학술제 0.1 바로 사용하기
+## 바로 사용하기
 
 [회로 실험실 열기](https://iklefs.github.io/electronics-circuit-lab/) · [오프라인용 단일 HTML](https://iklefs.github.io/electronics-circuit-lab/CircuitLab.html)
 
