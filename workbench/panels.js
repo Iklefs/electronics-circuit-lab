@@ -21,7 +21,7 @@ const definitions = {
 };
 
 export const tools = [
-  ["select","선택 (V)","선택"],["wire","배선 (W)","배선"],["hand","화면 이동 (H)","이동"],null,
+  ["select","선택 (V)","선택"],["multi","다중 선택 (M)","다중"],["wire","배선 (W)","배선"],["hand","화면 이동 (H)","이동"],null,
   ["undo","실행 취소 (Ctrl+Z)","취소"],["redo","다시 실행 (Ctrl+Shift+Z)","다시"],null,
   ["rotate","회전 (R)","회전"],["duplicate","복제 (D)","복제"],["delete","삭제 (Delete)","삭제"],
 ];
@@ -41,6 +41,10 @@ export function library(filter) {
 
 export function fields(item,position) {
   if (!item) return `<div class="empty">${icon("select",30)}<b>부품을 선택하세요</b>부품의 속성과 측정값을<br>여기에서 확인할 수 있습니다.</div>`;
+  if(item.type==="chip") return `<div class="identity"><div>${icon("chip")}</div><b>${esc(item.name)}</b><span>${item.id}</span></div>
+    <div class="edit-actions"><button data-cmd="enter-chip">내부 보기</button><button data-cmd="unpack">칩 풀기</button>
+    <button data-cmd="keep-chip">내 칩에 저장</button></div>
+    ${item.ports.length?`<label class="signal-select">파형 측정 핀<select id="chip-signal">${item.ports.map((port,i)=>`<option value="${i}">${esc(port.name)} · ${esc(port.pin)}</option>`).join("")}</select></label>`:""}`;
   const {type,id,value,bit}=item;
   const def=catalog[type];
   const info=def?definitions[type]:"배선을 선택하고 Delete를 누르면 연결이 해제됩니다.";
@@ -69,7 +73,13 @@ export function metrics(item,frame,nets,running,problem,mode="실시간",positio
   const unipolar = !type || ["ground","junction","probe"].includes(type);
   const v=potential(frame,nets,item.a||id+":0");
   const rows = [];
-  if(type==="repeat") {
+  if(type==="chip") {
+    for(const port of item.ports) {
+      const volts=potential(frame,nets,port.pin);
+      const logic=frame?levelOf(volts):"—";
+      rows.push([esc(port.name)+" · "+port.role,format(volts,"V")+" / "+logic]);
+    }
+  } else if(type==="repeat") {
     rows.push(["위치",position],["출력 전압",format(m?.volts,"V")],["논리 출력",m?.drive??"—"]);
   } else if (unipolar) {
     rows.push(["전압",format(v,"V")]);
@@ -80,17 +90,19 @@ export function metrics(item,frame,nets,running,problem,mode="실시간",positio
       rows.push(["입력",m?.inputs.map(i=>i.level).join(" · ")??"—"],["논리 출력",m?.drive??"—"]);
     } else rows.push(["전력",format(m?.watts,"W")]);
   }
+  if(m?.inputs?.some(i=>i.level==="X")) rows.push(["X 판정","입력 전압이 미정이거나 1.5~3.5 V 사이입니다."]);
   const warn = problem || (m?.overRating?"LED 정격 전류 20 mA를 초과했습니다. 저항값을 높여 보세요.":"");
   return `<div class="measure-head">${icon("pulse",19)}<h3>측정값</h3>${frame?`<small><em></em>${mode}</small>`:""}</div>
     <dl>${rows.map(([l,x])=>`<div><dt>${l}</dt><dd>${x}</dd></div>`).join("")}</dl>
-    ${warn?`<div class="warn">${icon("warn",15)}${warn}</div>`:!running&&!frame?'<p class="explain">실행을 누르면 측정값이 표시됩니다.</p>':frame&&rows[0][1]==="—"?'<p class="explain">전압을 측정할 수 없습니다. 연결과 접지를 확인하세요.</p>':""}`;
+    ${warn?`<div class="warn">${icon("warn",15)}${warn}</div>`:!running&&!frame?'<p class="explain">실행을 누르면 측정값이 표시됩니다.</p>':frame&&rows[0]?.[1]==="—"?'<p class="explain">전압을 측정할 수 없습니다. 연결과 접지를 확인하세요.</p>':""}`;
 }
 
-export const shortcuts = `<div class="help">
+export const shortcuts = key=>`<div class="help">
   <p>부품함에서 원하는 부품을 끌어 놓거나 눌러 추가하세요. 작은 원 두 개를 차례로 누르면 배선이 연결됩니다.</p>
   <p>스위치나 논리 입력을 누르면 상태가 바뀝니다. 빈 곳을 끌어 이동하세요. 두 손가락을 벌리거나 모으면 확대·축소되고, 함께 끌면 화면이 이동합니다. 마우스 휠로도 확대할 수 있습니다.</p>
-  ${[["선택 / 배선 / 이동","V · W · H"],["회전 / 복제 / 삭제","R · D · Delete"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 부품함 검색","F · /"],["회로에서 찾기","Ctrl F"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
+  ${[["명령 찾기 / 키 변경","?"],["선택 / 다중 / 배선 / 이동",["select","multi","wire","hand"].map(key).join(" · ")],["회전 / 복제 / 삭제",[key("rotate"),key("duplicate"),"Delete"].join(" · ")],["칩 묶기 / 내부 / 풀기",["package","enter-chip","unpack"].map(key).join(" · ")],["복사 / 잘라내기 / 붙여넣기","Ctrl C · X · V"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 부품함 검색",key("fit")+" · /"],["회로에서 찾기","Ctrl F"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
   <p>커패시터나 펄스 전원이 있으면 0 ms에서 시작합니다. 한 단계로 정해진 시간만큼 진행하고, 일시정지 후 파형이나 슬라이더에서 전압을 읽으세요. 회로 구성이나 부품값을 바꾸면 새 기록을 시작합니다.</p>
+  <p>다중 선택 도구로 부품을 하나씩 누르거나 영역을 드래그하세요. Shift를 누른 채 추가로 선택할 수 있습니다. 부품을 함께 옮길 때는 선택 도구를 쓰세요.</p>
   <p>축소된 전체 보기에서 원하는 지점을 누르면 확대됩니다. 회로 메뉴의 ‘회로에서 찾기’로 번호를 검색해 바로 이동할 수도 있습니다.</p>
   <p>논리 부품에는 5 V 전원이 내장됩니다. 접지가 없으면 첫 직류 전원의 음극을 0 V로 둡니다.</p>
 </div>`;

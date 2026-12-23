@@ -19,7 +19,7 @@ function apply(base,{start,remove,items}) {
 }
 
 export function historyEntry(base,{doc,view}) {
-  if(doc.parts.length+doc.wires.length<128) return {doc,view};
+  if(doc.groups || doc.face || doc.parts.length+doc.wires.length<128) return {doc,view};
   const parts=difference(base.parts,doc.parts),wires=difference(base.wires,doc.wires);
   if(parts.items.length===doc.parts.length && wires.items.length===doc.wires.length) return {doc,view};
   return {delta:{name:doc.name,parts,wires},view};

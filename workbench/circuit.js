@@ -1,27 +1,8 @@
+import {restoreModules} from "./modules.js";
 import {bankSettings,bankChips} from "./bank.js";
 import { quantity } from "../simulation/model.js";
-
-const two = [[-64, 0], [64, 0]];
-const logic = [[-64, -16], [-64, 16], [64, 0]];
-const single = [[0, 0]];
-
-export const catalog = {
-  dc:       { name:"직류 전원", ref:"V", pins:two, value:"5", unit:"V", field:"전압", rotation:1 },
-  resistor: { name:"저항", ref:"R", pins:two, value:"330", unit:"Ω", field:"저항값" },
-  switch:   { name:"스위치", ref:"SW", pins:two, bit:false },
-  led:      { name:"LED", ref:"D", pins:two, value:"2", unit:"V", field:"순방향 전압", rotation:1 },
-  ground:   { name:"접지", ref:"GND", pins:single },
-  junction: { name:"접점", ref:"J", pins:single },
-  capacitor:{ name:"커패시터", ref:"C", pins:two, value:"100 µ", unit:"F", field:"정전 용량", rotation:1, voltages:{initial:"0"} },
-  pulse:    { name:"펄스 전원", ref:"P", pins:two, value:"10", unit:"Hz", field:"주파수", rotation:1, voltages:{high:"5",low:"0"} },
-  input:    { name:"논리 입력", ref:"IN", pins:[[48,0]], bit:false },
-  probe:    { name:"출력 표시", ref:"OUT", pins:[[-48,0]] },
-  not:      { name:"NOT", ref:"U", pins:two },
-  and:      { name:"AND", ref:"U", pins:logic },
-  or:       { name:"OR", ref:"U", pins:logic },
-  repeat:   { name:"반복 모듈", ref:"B", pins:[[-64,0]] },
-  xor:      { name:"XOR", ref:"U", pins:logic },
-};
+import {catalog} from "./catalog.js";
+export {catalog};
 
 export const grid = n => Math.round(n / 16) * 16;
 export function make(type,id,x,y,settings={}) {
@@ -31,8 +12,14 @@ export function make(type,id,x,y,settings={}) {
     ...(value !== undefined && {value}), ...(bit !== undefined && {bit}), ...catalog[type].voltages, ...settings};
 }
 
+export function portPositions(p) {
+  const rows=Math.ceil(p.ports.length/2);
+  return p.ports.map((_,i)=>[i<rows?-96:96,((i%rows)-(rows-1)/2)*40]);
+}
+export const chipHeight=p=>Math.max(42,Math.ceil(p.ports.length/2)*20+6);
 export function pins(p) {
-  return catalog[p.type].pins.map(([x,y],i) => {
+  const leads=p.type==="chip"?portPositions(p):catalog[p.type].pins;
+  return leads.map(([x,y],i) => {
     for (let r=0;r<p.rotation;r++) [x,y]=[-y,x];
     const vertical=p.type==="ground" || p.rotation%2===1;
     return { key:p.id+":"+i, x:x+p.x, y:y+p.y, vertical, dir:Math.sign(vertical?y:x) };
@@ -84,6 +71,12 @@ export const examples = {
     make("pulse","P1",-160,0),make("resistor","R1",80,0,{value:"1 k",rotation:1}),
     make("ground","GND1",-160,112),make("probe","OUT1",224,-112),
   ],[["P1:0","R1:0"],["R1:1","GND1:0"],["GND1:0","P1:1"],["R1:0","OUT1:0"]]),
+  mixed: () => circuit("풀업 저항과 반전기",[
+    make("dc","V1",-352,0),make("resistor","R1",-208,-176,{value:"10 k",rotation:1}),
+    make("switch","SW1",-208,80,{rotation:1}),make("not","U1",48,-48),
+    make("resistor","R2",224,-48),make("led","D1",336,80),make("ground","GND1",32,192),
+  ],[["V1:0","R1:0"],["R1:1","U1:0"],["R1:1","SW1:0"],["U1:1","R2:0"],["R2:1","D1:0"],
+    ["SW1:1","GND1:0"],["D1:1","GND1:0"],["V1:1","GND1:0"]]),
   repeat: () => circuit("반복 모듈 실험", [
     make("input","IN1",-160,0),
     make("repeat","B1",112,0,{count:"1000000000000000000000000",
@@ -131,7 +124,7 @@ export function restore(data) {
     ids.add(id);
     return {a,b,id};
   });
-  return {format:data.format,name:data.name,parts,wires};
+  return restoreModules({format:data.format,name:data.name,parts,wires},data,terminals);
 }
 
 // Only explicit terminal-to-terminal connections conduct. Layout is independent.

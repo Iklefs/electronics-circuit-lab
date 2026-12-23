@@ -1,4 +1,4 @@
-import {pins, route} from "./circuit.js";
+import {pins, route, chipHeight} from "./circuit.js";
 
 function intersects(a,b,box) {
   return Math.max(a.x,b.x)>=box.left && Math.min(a.x,b.x)<=box.right &&
@@ -47,6 +47,10 @@ export function layout(doc) {
     const pad=Math.max(64,Math.min(width,height)/4)/k;
     const box={left:left-pad,right:right+pad,top:top-pad,bottom:bottom+pad};
     const visible=symbols.filter(({part:p})=>{
+      if(p.type==="chip") {
+        const size=chipHeight(p)+110;
+        return p.x>=box.left-size && p.x<=box.right+size && p.y>=box.top-size && p.y<=box.bottom+size;
+      }
       const extent=120+(p.value?.length??0)*12;
       return p.x>=box.left-extent && p.x<=box.right+extent && p.y>=box.top-96 && p.y<=box.bottom+96;
     });

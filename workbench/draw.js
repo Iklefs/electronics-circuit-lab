@@ -1,4 +1,5 @@
-import { catalog } from "./circuit.js";
+import {owner} from "./modules.js";
+import { catalog, chipHeight, portPositions } from "./circuit.js";
 import { symbol } from "./art.js";
 import { D } from "../simulation/model.js";
 
@@ -21,6 +22,10 @@ const text = (x,y,s,cls="",a="middle")=>`<text x="${x}" y="${y}" class="${cls}" 
 const mono = (p,def)=>p.value!==undefined ? p.value+(/[a-zA-Zµμ]$/.test(p.value)?"":" ")+def.unit : "";
 function labels(p,lit) {
   const {type,id}=p, def=catalog[type];
+  if(type==="chip") {
+    const dy=rotationHeight(p)+15;
+    return text(0,-dy,id,"ref")+text(0,dy+8,p.name,"sub");
+  }
   if (type==="repeat") {
     const count=p.count.length<=9?p.count:/^10+$/.test(p.count)?"10^"+(p.count.length-1):p.count.slice(0,7)+"…";
     return text(0,-50,id,"ref")+text(0,58,"× "+count,"sub");
@@ -39,25 +44,35 @@ function labels(p,lit) {
   if (value) return text(0,-50,id,"ref")+text(0,61,value,"sub");
   return text(0,-49,id,"ref");
 }
+const rotationHeight=p=>p.rotation%2?92:chipHeight(p);
+function chipSymbol(p) {
+  const h=chipHeight(p);
+  return `<rect x="-74" y="${-h}" width="148" height="${2*h}" rx="9" fill="white"/>`+
+    portPositions(p).map(([x,y],i)=>{
+      const name=p.ports[i].name;
+      return `<path d="M${x} ${y}H${Math.sign(x)*74}"/>`+
+        text(Math.sign(x)*64,y+5,name.length>6?name.slice(0,5)+"…":name,"chip-label",x<0?"start":"end");
+    }).join("");
+}
 function body(p,selected,reading,v) {
   const {type,id,x,y,rotation}=p;
   const on=type==="led" && Number(reading?.amps)>0;
   const level=type==="input" ? String(+p.bit) : levelOf(v);
   const small=type==="junction", ground=type==="ground";
-  const h=small?22:type==="resistor"||type==="switch"?32:46, w=small?22:ground?34:76;
+  const h=type==="chip"?chipHeight(p)+5:small?22:type==="resistor"||type==="switch"?32:46, w=type==="chip"?82:small?22:ground?34:76;
   const button=p.bit!==undefined;
-  return `<g data-part="${id}" class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${catalog[type].name} ${id}" tabindex="0">
+  return `<g data-part="${id}" class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}" tabindex="0">
     <g transform="rotate(${rotation*90})">
       <rect class="hit" x="${-w}" y="${ground?-10:-h}" width="${w*2}" height="${ground?64:h*2}" rx="9"/>
       ${on?`<circle r="70" fill="url(#halo)" opacity="${Math.min(1,.28+Number(reading.relativeLight)*1.65)}"/>`:""}
       <g class="symbol" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.4">
-        ${symbol(type,p.bit||on,level)}
+        ${type==="chip"?chipSymbol(p):symbol(type,p.bit||on,level)}
       </g>
     </g>
     ${labels(p,on)}
   </g>`;
 }
-export function draw(scene,selected,frame,nets,start,atCursor=p=>p) {
+export function draw(scene,selected,frame,nets,start,atCursor=p=>p,multi=new Set()) {
   const {visible,endpoints}=scene;
   if(scene.overview) {
     // At this scale labels are unreadable. Batch the overview into two
@@ -73,20 +88,23 @@ export function draw(scene,selected,frame,nets,start,atCursor=p=>p) {
   }
   // The paths and terminals are static across solver updates. Rebuild
   // them on a different selection, wiring gesture or viewport.
-  if(scene.links?.selected!==selected || scene.links?.start!==start || !scene.links) {
-    scene.links=drawLinks(scene,selected,start);
+  if(scene.links?.selected!==selected || scene.links?.start!==start || scene.links?.multi!==multi) {
+    scene.links=drawLinks(scene,selected,start,multi);
   }
-  const parts=visible.map(({part:p})=>body(atCursor(p),p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0")));
+  const parts=visible.map(({part:p})=>body(atCursor(p),p.id===selected || multi.has(p.id),frame?.parts[p.id],potential(frame,nets,p.id+":0")));
   return {parts,...scene.links,endpoints};
 }
-function drawLinks(scene,selected,start) {
+function drawLinks(scene,selected,start,multi) {
   const {visible,linked}=scene;
+  const boundary=new Set();
   const wires=scene.wires.map(({wire:w,points})=>{
+    const a=multi.size && multi.has(owner(w.a)),b=multi.size && multi.has(owner(w.b));
+    if(a!==b) boundary.add(a?w.a:w.b);
     const d=pathOf(points);
-    return `<g class="wire ${w.id===selected?"selected":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
+    return `<g class="wire ${w.id===selected?"selected":a && b?"internal":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
   }).join("");
-  const terminals=visible.flatMap(entry=>entry.terminals).map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
+  const terminals=visible.flatMap(entry=>entry.terminals).map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${boundary.has(t.key)?"boundary":linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
     <circle r="14" fill="transparent"/><circle class="port" r="5"/>
   </g>`).join("");
-  return {terminals,wires,selected,start};
+  return {terminals,wires,selected,start,multi};
 }

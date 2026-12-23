@@ -1,13 +1,16 @@
+import {allocator,project,physical,packageParts,unpack,insert,extract,removeParts,moveParts,rotateParts,center,parentOf,owner} from "./modules.js";
+import {bulkFields,bulkPatch,packageDialog,faceDialog,updateFace,showShelf,keepChip,openPlacement,titleOf} from "./editor-ui.js";
+import {commandKeys} from "./commands.js";
 import {historyEntry,historyDocument} from "./history.js";
 import {bankSettings,rowIndex,bankPath} from "./bank.js";
 import {resolvePath} from "../simulation/repeat.js";
-import {openBrowserWorkspace} from "./workspace.js";
+import {openBrowserWorkspace,validView} from "./workspace.js";
 import {layout} from "./viewport.js";
 import {Timeline} from "./timeline.js";
 import {setupScope} from "./scope.js";
 import {createRunner} from "./runner.js";
 import Solver from "../simulation/worker.js?worker&inline";
-import { catalog, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
+import { catalog, chipHeight, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
 import { draw, pathOf, esc } from "./draw.js";
 import { icon } from "./art.js";
 import { fields, library, metrics, shortcuts, toolButtons } from "./panels.js";
@@ -24,21 +27,31 @@ let past=[], future=[], pointer, space=false, messageTimer;
 let camera={x:0,y:0,k:1}, autoFit=true;
 let workspace,unsaved=false,saveQueue=Promise.resolve(),pendingSaves=0;
 let position="1";
-const localView=()=>({selected:selected??null,camera:{...camera},autoFit,position});
-// Wires and bank override lists are replaced, never mutated in place.
+let scope=null,trail=[],sheet,multi=new Set(),clipboard,spacing;
+const currentSheet=()=>sheet??=project(doc,scope);
+const invalidate=()=>{geometry=null;sheet=null;};
+const viewState=()=>({selected:selected??null,multi:[...multi],scope,camera:{...camera},autoFit,position});
+const localView=()=>({...viewState(),trail:trail.slice()});
+// Wire, port and membership data are immutable between edits.
 const snapshot=()=>({
-  doc:{...doc,parts:doc.parts.map(p=>({...p})),wires:doc.wires.slice()},
+  doc:{...doc,parts:doc.parts.map(p=>({...p})),wires:doc.wires.slice(),
+    ...(doc.groups && {groups:doc.groups.map(g=>({...g}))}),...(doc.face && {face:doc.face.slice()})},
   view:localView(),
 });
 const stamp=time=>time ? new Date(time).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"이전 버전";
-const all=()=>[...doc.parts,...doc.wires];
-const selection=()=>selected && (doc.parts.find(p=>p.id===selected)??doc.wires.find(w=>w.id===selected));
-function newId(prefix) {
-  const ids=new Set(all().map(p=>p.id));
-  let n=1;
-  while(ids.has(prefix+n)) n++;
-  return prefix+n;
+const all=()=>[...doc.parts,...(doc.groups??[]),...doc.wires];
+const selection=()=>selected && (currentSheet().parts.find(p=>p.id===selected)??currentSheet().wires.find(w=>w.id===selected));
+const ids=()=>multi.size?[...multi]:selection()?.type?[selected]:[];
+function select(list) {
+  selected=list.at(-1)??null;
+  multi=new Set(list.length>1?list:[]);
 }
+function toggle(id) {
+  const next=new Set(ids());
+  if(!next.delete(id)) next.add(id);
+  select([...next]);paint();
+}
+function newId(prefix) {return allocator(doc)(prefix);}
 function notice(s="") {
   clearTimeout(messageTimer);
   const el=$("#notice");
@@ -96,17 +109,38 @@ function saveLocal() {
     }
   });
 }
-function setProject(next,layout) {
-  doc=next;
-  geometry=null;
-  selected=layout?layout.selected:(
-    doc.parts.find(p=>p.type==="capacitor")??doc.parts.find(p=>p.type==="pulse")??
-    doc.parts.find(p=>p.type==="repeat")??doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
+function setProject(next,state) {
+  doc=next;spacing=null;
+  trail=Array.isArray(state?.trail)?state.trail.filter(validView):[];
+  restoreView(state);
+}
+function restoreView(state) {
+  scope=doc.groups?.find(g=>g.id===state?.scope)?.id??null;
+  invalidate();start=null;mode="select";
+  const {parts}=currentSheet();
+  selected=state?state.selected:(
+    parts.find(p=>p.type==="capacitor")??parts.find(p=>p.type==="pulse")??
+    parts.find(p=>p.type==="chip"||p.type==="repeat")??parts.find(p=>p.id==="R1")??parts[0])?.id;
   if(!selection()) selected=null;
-  position=layout?.position??"1";
-  if(layout && !layout.autoFit) {
-    camera={...layout.camera};autoFit=false;view();
+  multi=new Set();
+  if(Array.isArray(state?.multi) && state.multi.length) {
+    const wanted=new Set(state.multi);
+    select(parts.filter(p=>wanted.has(p.id)).map(p=>p.id));
+  }
+  position=state?.position??"1";
+  if(state && !state.autoFit) {
+    camera={...state.camera};autoFit=false;view();
   } else fit();
+}
+function enterChip(id) {
+  trail.push(viewState());
+  restoreView({scope:id,autoFit:true});
+  main.dataset.panel="";paint();
+}
+function goBack() {
+  if(!trail.length && !scope) return;
+  restoreView(trail.pop()??{scope:parentOf(doc,scope),autoFit:true,selected:scope});
+  main.dataset.panel="";paint();
 }
 async function restoreLocal() {
   try {
@@ -140,14 +174,14 @@ function atCursor(part) {
     ? {...part,...bits.at(clock.cursor)}:part;
 }
 function renderBoard() {
-  geometry??=layout(doc);
+  geometry??=layout(currentSheet());
   const next=geometry.windowAt(camera,board.clientWidth,board.clientHeight);
   if(!start) $("#pending").removeAttribute("d");
   if(next===scene && scene.overview && scene.selected===selected) return;
   scene=next;
   scene.selected=selected;
   board.classList.toggle("overview",scene.overview);
-  const out=draw(scene,selected,frame,nets,start,atCursor);
+  const out=draw(scene,selected,frame,nets,start,atCursor,multi);
   endpoints=out.endpoints;
   const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
   // A switch or a solver reply normally changes only a few symbols. Keep
@@ -174,11 +208,16 @@ function renderBoard() {
 }
 function readings() {
   const active=timed?clock.playing || clock.pending:running;
+  updateFace(doc,frame,nets,atCursor);
   const item=atCursor(selection());
   // A pointer may have selected another bank between animation frames.
   if(item?.type==="repeat" && BigInt(position)>BigInt(item.count)) position="1";
   if(timed) {
     let probe=item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse");
+    if(item?.type==="chip") {
+      const port=item.ports[$("#chip-signal")?.value]??item.ports[0];
+      probe=port && {id:item.id,label:item.id+" · "+port.name,a:port.pin};
+    }
     if(probe?.type==="repeat" && frame) {
       probe={...probe,id:resolvePath(frame,bankPath(probe,position)),label:probe.id+" · "+position};
     }
@@ -189,7 +228,7 @@ function readings() {
       }
     }
   }
-  const measurement=metrics(item,frame,nets,active,problem,timed?clock.mode:undefined,position);
+  const measurement=multi.size?"":metrics(item,frame,nets,active,problem,timed?clock.mode:undefined,position);
   if(measurement!==lastMeasurement) {
     $("#metrics").innerHTML=measurement;
     lastMeasurement=measurement;
@@ -219,7 +258,28 @@ function paint() {
   if(item?.type==="repeat") {
     try {rowIndex(position,item.count);} catch {position="1";}
   } else position="1";
-  $("#fields").innerHTML=fields(item,position);
+  for(const chip of doc.groups??[]) chip.ports.forEach(({pin},i)=>nets.set(chip.id+":"+i,nets.get(pin)));
+  const chosen=multi.size?currentSheet().parts.filter(p=>multi.has(p.id)):[];
+  $("#fields").innerHTML=multi.size?bulkFields(chosen):fields(item,position);
+  if(item?.type && !scope) $("#fields").insertAdjacentHTML("beforeend",`<div class="edit-actions">
+    <button data-cmd="package">${icon("chip",16)}칩으로 묶기</button>
+    <button data-cmd="copy">복사</button><button data-cmd="cut">잘라내기</button>
+    ${clipboard?'<button data-cmd="paste">붙여넣기</button>':""}</div>`);
+  const chip=doc.groups?.find(g=>g.id===scope);
+  const bar=$("#context-bar");
+  bar.hidden=!chip && !trail.length && !multi.size && mode!=="multi" && item?.type!=="chip";
+  bar.innerHTML=(chip || trail.length?'<button data-cmd="back">← 돌아가기</button>':"")+
+    (chip?`<span>${esc(chip.name)} · ${chip.id}</span>`:multi.size || mode==="multi"?
+      `<span>${ids().length}개 선택</span><button data-cmd="package" ${item?.type?"":"disabled"}>칩으로 묶기</button>`:
+      item?.type==="chip"?'<button data-cmd="enter-chip">내부 보기</button><button data-cmd="unpack">칩 풀기</button>':"");
+  if(chip?.ports.length) {
+    const jump=document.createElement("select");
+    jump.setAttribute("aria-label","내부 핀 찾기");
+    jump.add(new Option("핀 찾기",""));
+    for(const port of chip.ports) jump.add(new Option(port.name+" · "+port.pin,owner(port.pin)));
+    jump.onchange=()=>{if(jump.value) locate(doc.parts.find(p=>p.id===jump.value));};
+    bar.append(jump);
+  }
   $("#properties").classList.toggle("no-item",!item);
   const wiring=start?"연결할 두 번째 단자를 누르세요.":"연결할 첫 번째 단자를 누르세요.";
   const guide=$("#wiring-guide");
@@ -228,7 +288,7 @@ function paint() {
   $("#hint").textContent=mode==="hand"?"캔버스를 끌어 이동하세요.":item?.type==="resistor"?"저항값을 바꿔 전류의 변화를 확인하세요.":doc.parts.some(p=>p.type==="switch")?"스위치를 눌러 LED의 반응을 확인하세요.":"부품을 선택해 속성과 측정값을 확인하세요.";
   for(const b of $("#tools").querySelectorAll("button")) {
     const cmd=b.dataset.cmd;
-    if(["select","hand","wire"].includes(cmd)) b.setAttribute("aria-pressed",String(mode===cmd));
+    if(["select","multi","hand","wire"].includes(cmd)) b.setAttribute("aria-pressed",String(mode===cmd));
     else b.disabled=cmd==="undo"?!past.length:cmd==="redo"?!future.length:cmd==="delete"?!item:!item?.type;
   }
   board.dataset.tool=mode;
@@ -278,7 +338,7 @@ function simulate() {
   runner.run(model);
 }
 function commit(before,compute=true) {
-  geometry=null;
+  invalidate();
   past.push(historyEntry(doc,before)); future=[]; start=null;
   saveLocal();
   if (compute) simulate();
@@ -310,10 +370,14 @@ function view() {
 }
 function fit() {
   autoFit=true;
-  let minX=doc.parts[0]?.x??0,minY=doc.parts[0]?.y??0,maxX=minX,maxY=minY;
-  for (const {x,y} of doc.parts) {
-    minX=Math.min(minX,x);maxX=Math.max(maxX,x);
-    minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+  const parts=currentSheet().parts;
+  let minX=parts[0]?.x??0,minY=parts[0]?.y??0,maxX=minX,maxY=minY;
+  for (const part of parts) {
+    const {x,y}=part;
+    const extra=part.type==="chip"?Math.max(0,chipHeight(part)-40):0;
+    const w=part.rotation%2?extra:0,h=part.rotation%2?0:extra;
+    minX=Math.min(minX,x-w);maxX=Math.max(maxX,x+w);
+    minY=Math.min(minY,y-h);maxY=Math.max(maxY,y+h);
   }
   const w=maxX-minX+228,h=maxY-minY+166;
   // In landscape the waveform and controls can leave less vertical room
@@ -348,11 +412,12 @@ function findPart({focus=true}={}) {
   if(focus) $("#search").focus({preventScroll:true});
 }
 function chooseTool(t) {start=null;mode=t;paint();}
-function add(type,point,copy) {
+function add(type,point) {
+  if(scope) return topologyNotice();
   const id=newId(catalog[type].ref);
-  const p=copy?{...copy,id,x:copy.x+32,y:copy.y+96}:make(type,id,point?.x??camera.x,point?.y??camera.y);
+  const p=make(type,id,point?.x??camera.x,point?.y??camera.y);
   if(!point) {
-    const free=(x,y)=>!doc.parts.some(b=>Math.abs(b.x-x)<144 && Math.abs(b.y-y)<112);
+    const free=(x,y)=>!currentSheet().parts.some(b=>Math.abs(b.x-x)<144 && Math.abs(b.y-y)<112);
     let n=1;
     const base={...p};
     while(!free(p.x,p.y)) {
@@ -362,18 +427,30 @@ function add(type,point,copy) {
   }
   mode="select"; main.dataset.panel="";
   change(()=>{
-    selected=id; doc.parts.push(p);
+    select([id]); doc.parts.push(p);invalidate();
     if (!point || Math.abs(p.x-camera.x)*camera.k>board.clientWidth/2-50) fit();
   });
 }
 function connect(pin) {
-  if (!start) {start=pin;selected=null;paint();return;}
-  const a=start,b=pin;
+  if(scope) return topologyNotice();
+  if (!start) {start=pin;select([]);paint();return;}
+  const loop=owner(start)===owner(pin) && doc.groups?.find(g=>g.id===owner(pin));
+  const a=physical(doc,start),b=physical(doc,pin);
   start=null;
   if(a===b || doc.wires.some(w=>(w.a===a&&w.b===b)||(w.b===a&&w.a===b))) {paint();return;}
   change(()=>{
-    selected=newId("W");
-    doc.wires.push({id:selected,a,b});
+    // Keep an exterior loop visible and removable when two pins on the
+    // same package are joined. A direct link would be hidden inside it.
+    if(loop) {
+      const joint=make("junction",newId("J"),loop.x+160,loop.y+96);
+      doc.parts.push(joint);
+      doc.wires.push({id:newId("W"),a,b:joint.id+":0"});
+      selected=newId("W");
+      doc.wires.push({id:selected,a:joint.id+":0",b});
+    } else {
+      selected=newId("W");
+      doc.wires.push({id:selected,a,b});
+    }
   });
 }
 function setBit(part,bit) {
@@ -385,19 +462,62 @@ function setBit(part,bit) {
   change(()=>{part.bit=bit;clock.input(part);},false);
 }
 function activate(id) {
-  selected=id;
+  if(mode==="multi" && currentSheet().parts.some(p=>p.id===id)) return toggle(id);
+  select([id]);
   const p=selection();
   if(p?.bit!==undefined) setBit(p,!p.bit);
   else paint();
 }
+function topologyNotice() {notice("배선이나 구성을 바꾸려면 돌아가서 칩을 풀어 주세요.");}
 function remove() {
   if(!selected) return;
+  if(scope) return topologyNotice();
+  change(()=>{removeParts(doc,multi.size?[...multi]:[selected]);select([]);});
+}
+function place(bundle,dx,dy) {
   change(()=>{
-    doc.parts=doc.parts.filter(p=>p.id!==selected);
-    doc.wires=doc.wires.filter(w=>w.id!==selected && ![w.a,w.b].some(key=>key.startsWith(selected+":")));
-    selected=null;
+    const copied=insert(doc,bundle,dx,dy);
+    select(copied);mode="select";main.dataset.panel="";invalidate();
+    spacing={ids:copied.join(),dx,dy};
+    fit();
   });
 }
+function paste(bundle) {
+  if(scope) return topologyNotice();
+  if(!bundle) return notice("먼저 부품을 복사하세요.");
+  const incoming=project(bundle).parts,origin=center(incoming);
+  const dx=grid(camera.x-origin.x);
+  let dy=grid(camera.y-origin.y);
+  const items=currentSheet().parts;
+  if(items.length) {
+    const bottom=items.reduce((n,p)=>Math.max(n,p.y),-Infinity);
+    const top=incoming.reduce((n,p)=>Math.min(n,p.y),Infinity);
+    if(incoming.length>1 || items.some(p=>Math.abs(p.x-origin.x-dx)<208 && Math.abs(p.y-origin.y-dy)<144)) {
+      dy=bottom-top+176;
+    }
+  }
+  openPlacement(modal,currentSheet(),bundle,dx,dy,(x,y)=>place(bundle,x,y));
+}
+function duplicate() {
+  const list=ids();
+  if(!list.length) return;
+  const bundle=extract(doc,list);
+  const parts=project(bundle).parts;
+  const repeat=spacing?.ids===list.join();
+  const height=parts.reduce((v,p)=>Math.max(v,p.y),-Infinity)-parts.reduce((v,p)=>Math.min(v,p.y),Infinity);
+  place(bundle,repeat?spacing.dx:0,repeat?spacing.dy:height+160);
+}
+function fold() {
+  const chosen=new Set(ids());
+  if(!chosen.size) return notice("칩에 넣을 부품을 선택하세요.");
+  packageDialog(modal,doc,currentSheet().parts.filter(p=>chosen.has(p.id)),({ids,name,ports})=>{
+    change(()=>{
+      const group=packageParts(doc,ids,name,ports);
+      select([group.id]);mode="select";main.dataset.panel="";
+    },false);
+  });
+}
+function refreshShelf() {showShelf($("#search").value,paste);}
 // Keep the download path available even if file permissions are denied.
 $("#save-as").hidden=typeof window.showSaveFilePicker!=="function";
 async function saveAs() {
@@ -440,8 +560,18 @@ function loadCircuit(next,layout) {
   change(()=>setProject(next,layout));
 }
 function locate(item) {
-  selected=item.id;start=null;mode="select";main.dataset.panel="";
-  const {x,y}=item.type?item:endpoints.get(item.a);
+  let target=parentOf(doc,item.type?item.id:owner(item.a));
+  if(!item.type) {
+    const parents=new Set();
+    for(let id=parentOf(doc,owner(item.b));id;id=parentOf(doc,id)) parents.add(id);
+    while(target && !parents.has(target)) target=parentOf(doc,target);
+  }
+  if(target!==scope) {
+    trail.push(viewState());scope=target;invalidate();
+  }
+  select([item.id]);start=null;mode="select";main.dataset.panel="";
+  geometry??=layout(currentSheet());
+  const {x,y}=item.type?item:geometry.endpoints.get(selection().a);
   camera={x,y,k:Math.max(1,camera.k)};
   autoFit=false;view();paint();
   board.querySelector(`[data-${item.type?"part":"wire"}="${selected}"]`)?.focus({preventScroll:true});
@@ -455,7 +585,7 @@ function searchProject() {
   function search() {
     const query=input.value.trim().toLowerCase();
     const matches=items.filter(p=>p.id.toLowerCase().includes(query) ||
-      (catalog[p.type]?.name??"배선").toLowerCase().includes(query));
+      titleOf(p).toLowerCase().includes(query) || p.ports?.some(port=>port.name.toLowerCase().includes(query)));
     const exact=matches.findIndex(p=>p.id.toLowerCase()===query);
     if(exact>0) matches.unshift(...matches.splice(exact,1));
     first=matches[0];
@@ -465,7 +595,7 @@ function searchProject() {
     for(const item of matches.slice(0,20)) {
       const button=document.createElement("button");
       button.type="button";
-      button.textContent=item.id+" · "+(catalog[item.type]?.name??"배선");
+      button.textContent=item.id+" · "+titleOf(item);
       button.onclick=()=>{dialog.close();locate(item);};
       list.append(button);
     }
@@ -475,13 +605,39 @@ function searchProject() {
 }
 function command(cmd) {
   const p=selection();
+  if(scope && ["package","duplicate","paste","cut","delete","unpack","wire"].includes(cmd)) return topologyNotice();
   switch(cmd) {
     case "library": case "properties": return panel(cmd);
     case "select": case "wire": case "hand": return chooseTool(cmd);
+    case "multi":return chooseTool(mode==="multi"?"select":"multi");
+    case "all":select(currentSheet().parts.map(p=>p.id));return chooseTool("select");
+    case "commands":return keys.open();
+    case "package":return fold();
+    case "enter-chip":if(p?.type==="chip" && !multi.size) enterChip(p.id);break;
+    case "back":return goBack();
+    case "unpack":
+      if(p?.type==="chip" && !multi.size) change(()=>{select(unpack(doc,p.id));mode="select";},false);
+      break;
+    case "face":
+      return faceDialog(modal,doc,list=>change(()=>{
+        if(list.length) doc.face=list;else delete doc.face;
+      },false));
+    case "keep-chip":
+      if(p?.type==="chip" && !multi.size) {
+        try {keepChip(doc,p.id);refreshShelf();notice("부품함의 내 칩에 저장했습니다.");}
+        catch {notice("내 칩을 저장하지 못했습니다. 회로를 파일로 보관하세요.");}
+      }
+      break;
+    case "copy":case "cut":
+      if(!p?.type) return;
+      clipboard=extract(doc,ids());
+      if(cmd==="cut") remove();else paint();
+      notice("내부 배선을 포함해 복사했습니다. Ctrl+V로 붙여넣으세요.");break;
+    case "paste":return paste(clipboard);
     case "cancel-wire":return chooseTool("select");
     case "find-part":return findPart({focus:!mobile.matches && !matchMedia("(pointer:coarse)").matches});
-    case "rotate": if(p?.type) change(()=>{p.rotation=(p.rotation+1)%4;},false); break;
-    case "duplicate": if(p?.type) add(p.type,null,p); break;
+    case "rotate": if(p?.type) change(()=>rotateParts(doc,ids()),false); break;
+    case "duplicate": if(p?.type) duplicate(); break;
     case "delete": remove(); break;
     case "undo":case "redo": historyStep(cmd==="undo"); break;
     case "in":case "out":zoom(camera.k*(cmd==="in"?1.2:1/1.2));break;
@@ -506,9 +662,9 @@ function command(cmd) {
     }
     case "open":$("#file").click();break;
     case "locate":return searchProject();
-    case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "mixed":case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
     case "close":dialog.close("cancel");break;
-    case "help":modal("사용법과 단축키",shortcuts);break;
+    case "help":modal("사용법과 단축키",shortcuts(keys.label));break;
     case "rename":
       modal("회로 이름",`<input id="rename" class="lab-field" value="${esc(doc.name)}" required><button class="lab-button" data-kind="primary" value="ok">변경</button>`,()=>{
         const name=$("#rename").value.trim();
@@ -565,6 +721,14 @@ function choosePosition(value) {
 }
 $("#fields").addEventListener("submit",e=>{
   e.preventDefault();
+  if(e.target.id==="bulk") {
+    const parts=currentSheet().parts.filter(p=>multi.has(p.id));
+    let patch;
+    try {patch=bulkPatch(e.target,parts);}
+    catch {$("#error").textContent="입력한 값과 단위를 확인하세요. 변경하지 않았습니다.";return;}
+    if(Object.keys(patch).length) change(()=>{for(const p of parts) Object.assign(p,patch);});
+    return;
+  }
   if(e.target.id==="goto-bank") return choosePosition($("#bank-position").value.trim());
   if(e.target.id==="resize-bank") {
     const bank=selection(),count=$("#bank-count").value.trim();
@@ -580,6 +744,7 @@ $("#fields").addEventListener("submit",e=>{
   editValue(e.target.querySelector("input:focus"));
 });
 $("#fields").addEventListener("change",e=>{
+  if(e.target.id==="chip-signal") return readings();
   if(e.target.matches("#property input")) return editValue(e.target);
   const bank=selection(),model=e.target.value;
   if(e.target.id==="bank-default") change(()=>{bank.model=model;});
@@ -607,15 +772,22 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b) return;
   if(b.dataset.cmd) command(b.dataset.cmd);
+  if(b.dataset.control) {
+    const part=doc.parts.find(p=>p.id===b.dataset.control);
+    setBit(part,!part.bit);
+  }
+  if(b.dataset.find) locate(doc.parts.find(p=>p.id===b.dataset.find));
   if(b.dataset.position) choosePosition(b.dataset.position);
   if(b.dataset.preset) change(()=>{selection().value=b.dataset.preset;});
   if(b.dataset.bit!==undefined) setBit(selection(),b.dataset.bit==="1");
 });
 $("#run").onclick=()=>command("run");
-$("#search").oninput=e=>{$("#catalog").innerHTML=library(e.target.value);};
+$("#search").oninput=e=>{$("#catalog").innerHTML=library(e.target.value);refreshShelf();};
 
 for(const el of document.querySelectorAll("i[data-icon]")) el.outerHTML=icon(el.dataset.icon);
 $("#tools").innerHTML=toolButtons;
+const keys=commandKeys(modal,command,notice);
+refreshShelf();
 $("#catalog").innerHTML=library("");
 for(const b of document.querySelectorAll("button[title]")) b.setAttribute("aria-label",b.title);
 
@@ -640,14 +812,14 @@ function beginTouch(e) {
   board.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,e);
   if(touches.size===1) {
-    firstTouch={selected,start,position};
+    firstTouch={selected,start,position,multi};
     return false;
   }
   if(touches.size===2) {
     // A second finger can arrive after a component drag or a wire preview began.
-    if(pointer?.before) {doc=pointer.before.doc;geometry=null;}
+    if(pointer?.before) {doc=pointer.before.doc;invalidate();}
     pointer=null;
-    selected=firstTouch.selected;
+    selected=firstTouch.selected;multi=firstTouch.multi;hideBox();
     position=firstTouch.position;
     start=firstTouch.start;
     $("#pending").removeAttribute("d");
@@ -696,7 +868,7 @@ function targetAt(e) {
   let closest=null;
   let limit=22/camera.k;
   if(target.part && !start && mode==="select") {
-    const part=doc.parts.find(p=>p.id===target.part);
+    const part=currentSheet().parts.find(p=>p.id===target.part);
     if(part) limit=Math.min(limit,Math.hypot(part.x-pt.x,part.y-pt.y));
   }
   for(const {terminals} of scene.visible) for(const pin of terminals) {
@@ -708,8 +880,10 @@ function targetAt(e) {
   }
   return closest?{pin:closest}:target;
 }
+function hideBox() {$("#marquee").setAttribute("hidden","");}
 function cancelPointer() {
-  if(pointer?.before) {doc=pointer.before.doc;geometry=null;}
+  hideBox();
+  if(pointer?.before) {doc=pointer.before.doc;invalidate();}
   pointer?.ghost?.remove();
   pointer=null;
   touches.clear();
@@ -744,7 +918,12 @@ board.onpointerdown=e=>{
   if(scene.overview && !space && mode!=="hand" && e.button===0) {
     begin(e,"pan");pointer.overview=true;
   } else if(space || mode==="hand" || e.button===1) {begin(e,"pan");if(space)space="pan";}
-  else if(pin) {
+  else if(mode==="multi" || e.shiftKey && !start) {
+    begin(e,"box");
+    pointer.hit=part??pin?.split(":")[0];
+    pointer.origin=world(e);
+    pointer.extend=e.shiftKey;
+  } else if(pin) {
     if(start && e.pointerType==="touch") {
       begin(e,"finish-wire");
       pointer.pin=pin;
@@ -756,10 +935,12 @@ board.onpointerdown=e=>{
   else if(part && mode==="select") {
     begin(e,"part");
     if(selected!==part) position="1";
-    selected=part;
-    const p=selection();pointer.ox=p.x;pointer.oy=p.y;
+    if(!multi.has(part)) select([part]);
+    pointer.hit=part;
+    pointer.ids=ids();
+    pointer.dx=pointer.dy=0;
   } else if(wire) {
-    begin(e,"done");selected=wire;paint();
+    begin(e,"done");select([wire]);paint();
   } else begin(e,"pan");
 };
 window.addEventListener("pointermove",e=>{
@@ -785,12 +966,18 @@ window.addEventListener("pointermove",e=>{
       document.body.appendChild(d.ghost);
     }
     d.ghost.style.transform=`translate(${e.clientX+8}px,${e.clientY+10}px)`;
+  } else if(d.action==="box") {
+    const here=world(e),box=$("#marquee");
+    d.box={x:Math.min(here.x,d.origin.x),y:Math.min(here.y,d.origin.y),
+      width:Math.abs(here.x-d.origin.x),height:Math.abs(here.y-d.origin.y)};
+    box.removeAttribute("hidden");
+    for(const [key,v] of Object.entries(d.box)) box.setAttribute(key,v);
   } else if(d.action==="part") {
     d.before??=snapshot();
-    const p=selection();
-    p.x=grid(d.ox+dx/camera.k);p.y=grid(d.oy+dy/camera.k);
-    autoFit=false;
-    geometry.move(p);
+    const x=grid(dx/camera.k),y=grid(dy/camera.k);
+    moveParts(doc,d.ids,x-d.dx,y-d.dy);
+    d.dx=x;d.dy=y;
+    for(const p of currentSheet().parts) if(multi.size?multi.has(p.id):p.id===selected) geometry.move(p);
     renderBoard();
   } else if(d.action==="pan") {
     camera.x-=dx/camera.k;camera.y-=dy/camera.k;
@@ -812,13 +999,24 @@ window.addEventListener("pointerup",e=>{
     if(pin) connect(pin);
     else if(e.pointerType==="touch") $("#pending").removeAttribute("d");
   }
+  if(d.action==="box") {
+    hideBox();
+    if(d.box) {
+      const {x,y,width,height}=d.box;
+      const hits=currentSheet().parts.filter(p=>p.x>=x && p.x<=x+width && p.y>=y && p.y<=y+height);
+      select([...new Set([...(d.extend?ids():[]),...hits.map(p=>p.id)])]);paint();
+    } else if(d.hit) toggle(d.hit);
+    else {select([]);paint();}
+  }
   if(d.action==="part") {
-    if(d.moved) commit(d.before,false);
-    else activate(selected);
+    if(d.moved) {
+      if(spacing?.ids===d.ids.join()) {spacing.dx+=d.dx;spacing.dy+=d.dy;}
+      commit(d.before,false);
+    } else activate(d.hit);
   }
   if(d.action==="pan" && !d.moved) {
     if(d.overview) {camera={...world(e),k:1};autoFit=false;view();}
-    else {selected=null;start=null;paint();}
+    else {select([]);start=null;paint();}
   }
 });
 window.addEventListener("pointercancel",e=>{
@@ -832,7 +1030,7 @@ window.addEventListener("keydown",e=>{
   if(e.isComposing || dialog.open) return;
   if(e.key==="Escape") {
     if(e.target.matches("#property input")) {e.target.value=selection()[e.target.id];paint();}
-    if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");}
+    if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");refreshShelf();}
     menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
   }
   const k=e.key.toLowerCase();
@@ -852,7 +1050,7 @@ window.addEventListener("keydown",e=>{
   }
   if(pointer || touches.size) return;
   if(e.ctrlKey||e.metaKey) {
-    const c={z:e.shiftKey?"redo":"undo",y:"redo",s:"save",o:"open"}[k];
+    const c={a:"all",c:"copy",x:"cut",v:"paste",z:e.shiftKey?"redo":"undo",y:"redo",s:"save",o:"open"}[k];
     if(c){e.preventDefault();command(c);}
     return;
   }
@@ -873,12 +1071,15 @@ window.addEventListener("keydown",e=>{
     findPart();
     return;
   }
+  if(e.altKey && k==="arrowleft") {e.preventDefault();goBack();return;}
   if(k.startsWith("arrow") && selection()?.type) {
     e.preventDefault();const n=e.shiftKey?160:16;
-    change(()=>{const p=selection();p.x+=k==="arrowleft"?-n:k==="arrowright"?n:0;p.y+=k==="arrowup"?-n:k==="arrowdown"?n:0;},false);
+    const list=ids(),dx=k==="arrowleft"?-n:k==="arrowright"?n:0,dy=k==="arrowup"?-n:k==="arrowdown"?n:0;
+    if(spacing?.ids===list.join()) {spacing.dx+=dx;spacing.dy+=dy;}
+    change(()=>moveParts(doc,list,dx,dy),false);
     return;
   }
-  const cmd=({v:"select",w:"wire",h:"hand",r:"rotate",d:"duplicate",f:"fit",delete:"delete",backspace:"delete","?":"help"})[k];
+  const cmd=keys.match(k) || ({delete:"delete",backspace:"delete","?":"commands"})[k];
   if(cmd) {e.preventDefault();command(cmd);}
 });
 window.addEventListener("keyup",e=>{

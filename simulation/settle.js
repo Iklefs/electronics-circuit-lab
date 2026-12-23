@@ -25,7 +25,7 @@ function bitValue(bit) {
 }
 
 function evaluate(model, state, modes, seconds) {
-  const branches = [], unknown = [], ledLinks = [];
+  const branches = [], unknown = [], ledLinks = [], ledTrials = [];
   function driver(part, id, out, level) {
     if (level === "X") unknown.push(out);
     else if (level !== "Z") branches.push({
@@ -59,7 +59,24 @@ function evaluate(model, state, modes, seconds) {
         emf = part.forward;
         break;
     }
-    branches.push({ id, p, n, r, emf });
+    const branch = { id, p, n, r, emf };
+    if (type === "led") ledTrials.push(branch);
+    branches.push(branch);
+  }
+  // Pasting a partial circuit can leave a diode terminal completely open.
+  // Its forward trial has no return path. Stamping the forward drop there
+  // can introduce a spurious current from cancellation on a floating island.
+  // Count all trial LEDs together so series strings can still conduct.
+  if (ledTrials.length) {
+    const connected = new Set(unknown), seen = new Set();
+    for (const { p, n } of branches) {
+      for (const pin of [p, n]) {
+        if (seen.has(pin)) connected.add(pin);
+        seen.add(pin);
+      }
+    }
+    const open = new Set(ledTrials.filter(led => !connected.has(led.p) || !connected.has(led.n)));
+    if (open.size) return network(model, branches.filter(b => !open.has(b)), unknown, ledLinks, null);
   }
   const linear = model.linear && seconds?.eq(model.linear.seconds) ? model.linear : null;
   return network(model, branches, unknown, ledLinks, linear);

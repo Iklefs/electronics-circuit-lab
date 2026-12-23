@@ -19,7 +19,8 @@
     "test:workbench": "npm run build:portable && node scripts/test-workbench.cjs && node scripts/test-restart.cjs && node scripts/test-time.cjs",
     "test:scale": "npm run build:portable && node scripts/test-scale.cjs",
     "bench:scale": "npm run build:portable && node scripts/test-scale.cjs --bench",
-    "bench:mixed": "node simulation/mixed-bench.mjs"
+    "bench:mixed": "node simulation/mixed-bench.mjs",
+    "test:editing": "npm run build:portable && node scripts/test-editing.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1",
