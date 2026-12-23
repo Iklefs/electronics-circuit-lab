@@ -339,15 +339,19 @@ button,summary {touch-action:manipulation}
   .time-readout,.scope-label {min-width:120px}
   #timeline :is(button,select) {padding:0 8px}
 }
-@media (max-width:700px) {
-  .time-controls {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:960px) {
+  .time-controls {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  #retention {grid-column:span 2}
   .time-readout {grid-column:span 2;min-width:0;overflow-wrap:anywhere}
   #timeline :is(button,select) {padding:0 3px;font-size:12px;gap:3px;min-width:0}
-  #timeline [data-cmd=scope] {margin-left:0}
+  #timeline [data-cmd=scope] {margin-left:0;grid-column:span 2}
   .scope-label {min-width:85px;max-width:32%}
   .scope-label strong {font-size:13px}
   #wave {height:98px}
   #timeline {max-height:42dvh;overflow:auto}
+}
+@media (max-width:620px) {
+  .time-controls {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media (max-height:620px) {
   #timeline {max-height:38dvh;overflow:auto}
@@ -362,3 +366,27 @@ button,summary {touch-action:manipulation}
   #property label[for=low] {grid-area:3/2}
   #property:has(#high) .lab-field {min-width:0}
 }
+
+#board.overview {cursor:zoom-in}
+#board.overview>rect {fill:var(--lab-canvas)}
+#overview-guide {display:none;bottom:76px;left:50%;transform:translateX(-50%);padding:0 10px 0 14px;gap:12px;font-size:13px;white-space:nowrap}
+#board.overview~#overview-guide {display:flex}
+#overview-guide button {min-height:44px;color:var(--blue);font-weight:600}
+#overview-guide svg {width:16px}
+#overview-guide:has(+#notice:not([hidden])) {visibility:hidden}
+.overview-part,.overview-wire {pointer-events:none}
+.overview-part {fill:var(--lab-analog);stroke:var(--lab-analog);stroke-width:1;vector-effect:non-scaling-stroke}
+.overview-wire {fill:none;stroke:var(--lab-outline);stroke-width:1;vector-effect:non-scaling-stroke}
+#bank {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0}
+#bank form {display:flex;gap:5px;min-width:0}
+#bank input,#locate {min-width:0;width:100%;font:14px var(--lab-mono)}
+#bank :is(input,select,button),#matches button {min-height:44px}
+#bank select,#bank form button {border:1px solid var(--line);border-radius:7px;padding:0 8px;background:white;color:var(--blue)}
+#bank form button {flex:none}
+#bank label {margin:6px 0 0}
+#bank .presets {margin:0}
+#bank-error {color:var(--lab-danger,#ae342a);font-size:13px}
+#metrics dd {overflow-wrap:anywhere;min-width:0}
+dialog:has(#locate) {width:min(90%,420px)}
+#matches {margin:12px 0;max-height:44dvh;overflow:auto;font-size:13px;color:var(--lab-muted)}
+#matches button {width:100%;justify-content:start;color:var(--lab-ink);font-size:14px}

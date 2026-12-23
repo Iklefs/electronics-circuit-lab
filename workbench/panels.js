@@ -1,3 +1,5 @@
+import {partAt} from "../simulation/repeat.js";
+import {bankFields,bankPath} from "./bank.js";
 import {catalog} from "./circuit.js";
 import {icon,glyph} from "./art.js";
 import {esc,format,potential,levelOf} from "./draw.js";
@@ -11,6 +13,7 @@ const definitions = {
   led:"삼각형 끝의 막대가 음극입니다. 정격 전류는 20 mA입니다.",
   ground:"모든 접지는 같은 0 V 기준점으로 연결됩니다.",
   junction:"한 접점에 여러 배선을 연결해 회로를 분기할 수 있습니다.",
+  repeat:"입력 하나를 공유합니다. 선택한 위치의 출력을 아래에서 측정하세요.",
   input:"숫자를 눌러 0 V와 5 V 사이에서 전환하세요.",
   probe:"접지 기준으로 1.5 V 이하는 0, 3.5 V 이상은 1입니다. X는 판정할 수 없는 상태입니다.",
   and:"두 입력이 모두 1이면 1을 출력합니다.", or:"두 입력 중 하나라도 1이면 1을 출력합니다.",
@@ -36,13 +39,14 @@ export function library(filter) {
   }).join("") || '<p class="empty">일치하는 부품이 없습니다.</p>';
 }
 
-export function fields(item) {
+export function fields(item,position) {
   if (!item) return `<div class="empty">${icon("select",30)}<b>부품을 선택하세요</b>부품의 속성과 측정값을<br>여기에서 확인할 수 있습니다.</div>`;
   const {type,id,value,bit}=item;
   const def=catalog[type];
   const info=def?definitions[type]:"배선을 선택하고 Delete를 누르면 연결이 해제됩니다.";
   let field="";
-  if (def?.unit) {
+  if(type==="repeat") field=bankFields(item,position);
+  else if (def?.unit) {
     field=`<form id="property"><label for="value">${def.field}</label>
       <div class="lab-field"><input id="value" autocomplete="off" spellcheck="false" aria-describedby="error" value="${esc(value)}"><span>${def.unit}</span></div>
       ${Object.keys(def.voltages??{}).map(key=>`<label for="${key}">${{initial:"초기 전압",high:"높은 전압",low:"낮은 전압"}[key]}</label>
@@ -59,13 +63,15 @@ export function fields(item) {
     ${field}<p class="explain">${info}</p>`;
 }
 
-export function metrics(item,frame,nets,running,problem,mode="실시간") {
+export function metrics(item,frame,nets,running,problem,mode="실시간",position) {
   if(!item) return "";
-  const {id,type}=item, m=frame?.parts[id];
+  const {id,type}=item, m=frame && type==="repeat"?partAt(frame,bankPath(item,position)):frame?.parts[id];
   const unipolar = !type || ["ground","junction","probe"].includes(type);
   const v=potential(frame,nets,item.a||id+":0");
   const rows = [];
-  if (unipolar) {
+  if(type==="repeat") {
+    rows.push(["위치",position],["출력 전압",format(m?.volts,"V")],["논리 출력",m?.drive??"—"]);
+  } else if (unipolar) {
     rows.push(["전압",format(v,"V")]);
     if(type==="probe") rows.push(["논리값",frame?levelOf(v):"—"]);
   } else {
@@ -83,7 +89,8 @@ export function metrics(item,frame,nets,running,problem,mode="실시간") {
 export const shortcuts = `<div class="help">
   <p>부품함에서 원하는 부품을 끌어 놓거나 눌러 추가하세요. 작은 원 두 개를 차례로 누르면 배선이 연결됩니다.</p>
   <p>스위치나 논리 입력을 누르면 상태가 바뀝니다. 빈 곳을 끌어 이동하세요. 두 손가락을 벌리거나 모으면 확대·축소되고, 함께 끌면 화면이 이동합니다. 마우스 휠로도 확대할 수 있습니다.</p>
-  ${[["선택 / 배선 / 이동","V · W · H"],["회전 / 복제 / 삭제","R · D · Delete"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 검색","F · /"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
+  ${[["선택 / 배선 / 이동","V · W · H"],["회전 / 복제 / 삭제","R · D · Delete"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 부품함 검색","F · /"],["회로에서 찾기","Ctrl F"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
   <p>커패시터나 펄스 전원이 있으면 0 ms에서 시작합니다. 한 단계로 정해진 시간만큼 진행하고, 일시정지 후 파형이나 슬라이더에서 전압을 읽으세요. 회로 구성이나 부품값을 바꾸면 새 기록을 시작합니다.</p>
+  <p>축소된 전체 보기에서 원하는 지점을 누르면 확대됩니다. 회로 메뉴의 ‘회로에서 찾기’로 번호를 검색해 바로 이동할 수도 있습니다.</p>
   <p>논리 부품에는 5 V 전원이 내장됩니다. 접지가 없으면 첫 직류 전원의 음극을 0 V로 둡니다.</p>
 </div>`;

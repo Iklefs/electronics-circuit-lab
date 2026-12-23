@@ -1,4 +1,4 @@
-import {Trace} from "./trace.js";
+import {Trace,FrameTrace} from "./trace.js";
 
 // Times are integer nanoseconds. The wall clock sets the requested horizon,
 // never the solver step size. One outstanding request keeps inputs ordered.
@@ -7,6 +7,7 @@ export class Timeline {
     this.advance=advance;
     this.show=show;
     this.speed=1;
+    this.span=Infinity;
     this.reset();
   }
   halt() {
@@ -15,17 +16,31 @@ export class Timeline {
   }
   reset() {
     this.halt();
+    this.stopped=false;
     this.trace=null;
     this.replay=false;
     this.cursor=0;
     this.inputs=[];
     this.rate=null;
   }
-  ready(frame,parts) {
-    this.trace=new Trace(frame,parts);
+  stop() {
+    this.halt();
+    this.stopped=true;
+    this.inputs=[];
+    this.show();
+  }
+  retain(span) {
+    this.span=span;
+    this.trace?.retain(span);
+    this.cursor=Math.max(this.cursor,this.trace?.start??0);
+    this.show();
+  }
+  ready(frame,parts,compact) {
+    this.trace=compact?new FrameTrace(frame,parts):new Trace(frame,parts);
   }
   get reviewing() {return this.trace && this.cursor<this.trace.end && !this.pending;}
   get mode() {
+    if(this.stopped) return "중지됨";
     if(!this.trace) return "계산 중";
     if(this.playing) return this.replay?"기록 재생":"실행 중";
     return this.pending?"계산 중":this.reviewing?"기록 탐색":"일시정지";
@@ -47,6 +62,7 @@ export class Timeline {
   }
   receive(frames) {
     for(const frame of frames) this.trace.append(frame);
+    this.trace.retain(this.span);
     this.cursor=this.trace.end;
     // Do not interrupt before all submitted input edges have been applied.
     return this.interrupt && this.cursor>=this.lastInput;
@@ -54,11 +70,12 @@ export class Timeline {
   complete(ns) {
     this.pending=this.interrupt=false;
     this.cursor=this.trace.end=ns;
+    this.trace.retain(this.span);
     if(this.inputs.length) this.request(ns+this.inputs.length);
     if(!this.playing) this.show();
   }
   step(delta) {
-    if(this.playing || this.pending || !this.trace) return;
+    if(this.stopped || this.playing || this.pending || !this.trace) return;
     if(this.reviewing) this.seek(Math.min(this.trace.end,this.cursor+delta));
     else {
       this.request(this.cursor+delta);
@@ -69,7 +86,7 @@ export class Timeline {
     if(this.pending || !this.trace) return;
     this.playing=false;
     cancelAnimationFrame(this.animation);
-    this.cursor=Math.max(0,Math.min(ns,this.trace.end));
+    this.cursor=Math.max(this.trace.start,Math.min(ns,this.trace.end));
     this.show();
   }
   pause() {
@@ -79,8 +96,8 @@ export class Timeline {
     this.show();
   }
   play(fromStart=false) {
-    if(!this.trace || this.pending || this.playing) return;
-    if(fromStart) this.cursor=0;
+    if(this.stopped || !this.trace || this.pending || this.playing) return;
+    if(fromStart) this.cursor=this.trace.start;
     this.replay=this.reviewing;
     this.playing=true;
     this.anchor();

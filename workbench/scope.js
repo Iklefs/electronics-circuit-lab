@@ -9,6 +9,7 @@ export function setupScope(clock) {
   const canvas=$("#wave"),slider=$("#cursor");
   let bounds;
   $("#speed").onchange=e=>clock.setSpeed(parseFloat(e.target.value));
+  $("#retention").onchange=e=>clock.retain(Number(e.target.value));
   $("#window").onchange=()=>clock.show();
   slider.oninput=()=>clock.seek(Number(slider.value));
   function pick(event) {
@@ -24,29 +25,32 @@ export function setupScope(clock) {
   return function update(item,nets,error) {
     const {trace,cursor,playing,pending,rate}=clock;
     const disabled=!trace || playing || pending || !!error;
-    $('[data-cmd="step"]').disabled=disabled;
-    $('[data-cmd="replay"]').disabled=disabled || !trace.end;
+    $("#retention").disabled=!!clock.reviewing || playing && clock.replay;
+    $('[data-cmd="stop-time"]').disabled=clock.stopped || !!error;
+    $('[data-cmd="step"]').disabled=disabled || clock.stopped;
+    $('[data-cmd="replay"]').disabled=disabled || clock.stopped || !trace.end;
     $("#time").textContent=ms(cursor);
-    $("#rate").textContent=error?"마지막 정상 시각":playing&&rate!==null?"실제 "+rate.toFixed(2)+"×":clock.mode;
+    $("#rate").textContent=clock.stopped?(trace?"중지 · 마지막 "+ms(trace.end):"측정 전 중지"):error?"마지막 정상 시각":playing&&rate!==null?"실제 "+rate.toFixed(2)+"×":clock.mode;
     if($("#scope").hidden) return;
     const end=trace?.end??0;
     slider.disabled=disabled || !end;
+    slider.min=String(trace?.start??0);
     slider.max=String(end);
     slider.value=String(cursor);
     slider.setAttribute("aria-valuetext",ms(cursor));
     const signal=item && trace?.signal(item,nets);
-    $("#channel").textContent=item?item.id+" 전압":"부품 선택";
+    $("#channel").textContent=item?(item.label??item.id)+" 전압":"부품 선택";
     const i=signal?indexAt(signal.times,cursor):-1;
     const raw=i<0?null:signal.volts(i);
     $("#reading").textContent=raw==null?"측정 불가":Number.isFinite(Number(raw)) && Math.abs(Number(raw))>=0.01 && Math.abs(Number(raw))<1000
       ?Number(raw).toFixed(3)+" V":voltage(raw);
     $("#reading").title=raw==null?"":raw+" V";
     $("#edges").textContent=signal && item.type==="pulse"?"전환 "+signal.edges+"회":"";
-    bounds=plot(canvas,signal,cursor,end,Number($("#window").value));
+    bounds=plot(canvas,signal,cursor,end,Number($("#window").value),trace?.start??0);
   };
 }
 
-function plot(canvas,signal,cursor,end,windowNs) {
+function plot(canvas,signal,cursor,end,windowNs,earliest) {
   const w=canvas.clientWidth,h=canvas.clientHeight,ratio=window.devicePixelRatio||1;
   if(!w || !h) return;
   if(canvas.width!==Math.round(w*ratio)) canvas.width=Math.round(w*ratio);
@@ -55,8 +59,8 @@ function plot(canvas,signal,cursor,end,windowNs) {
   ctx.setTransform(ratio,0,0,ratio,0,0);
   ctx.clearRect(0,0,w,h);
   if(!signal) return;
-  const span=windowNs||end||1;
-  const start=Math.max(0,Math.min(cursor-span/2,end-span));
+  const span=windowNs||end-earliest||1;
+  const start=Math.max(earliest,Math.min(cursor-span/2,end-span));
   const stop=Math.min(start+span,end);
   const left=60,width=Math.max(1,w-left-12),top=14,bottom=h-24;
   const x=ns=>left+(ns-start)/span*width;

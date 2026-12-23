@@ -1,4 +1,8 @@
+import {historyEntry,historyDocument} from "./history.js";
+import {bankSettings,rowIndex,bankPath} from "./bank.js";
+import {resolvePath} from "../simulation/repeat.js";
 import {openBrowserWorkspace} from "./workspace.js";
+import {layout} from "./viewport.js";
 import {Timeline} from "./timeline.js";
 import {setupScope} from "./scope.js";
 import {createRunner} from "./runner.js";
@@ -19,11 +23,16 @@ let frame, nets=new Map(), endpoints, problem="",faults=new Set(),rev=0;
 let past=[], future=[], pointer, space=false, messageTimer;
 let camera={x:0,y:0,k:1}, autoFit=true;
 let workspace,unsaved=false,saveQueue=Promise.resolve(),pendingSaves=0;
-const localView=()=>({selected:selected??null,camera:{...camera},autoFit});
-const snapshot=()=>({doc:structuredClone(doc),view:localView()});
+let position="1";
+const localView=()=>({selected:selected??null,camera:{...camera},autoFit,position});
+// Wires and bank override lists are replaced, never mutated in place.
+const snapshot=()=>({
+  doc:{...doc,parts:doc.parts.map(p=>({...p})),wires:doc.wires.slice()},
+  view:localView(),
+});
 const stamp=time=>time ? new Date(time).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"이전 버전";
 const all=()=>[...doc.parts,...doc.wires];
-const selection=()=>all().find(p=>p.id===selected);
+const selection=()=>selected && (doc.parts.find(p=>p.id===selected)??doc.wires.find(w=>w.id===selected));
 function newId(prefix) {
   const ids=new Set(all().map(p=>p.id));
   let n=1;
@@ -89,10 +98,12 @@ function saveLocal() {
 }
 function setProject(next,layout) {
   doc=next;
+  geometry=null;
   selected=layout?layout.selected:(
     doc.parts.find(p=>p.type==="capacitor")??doc.parts.find(p=>p.type==="pulse")??
-    doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
+    doc.parts.find(p=>p.type==="repeat")??doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
   if(!selection()) selected=null;
+  position=layout?.position??"1";
   if(layout && !layout.autoFit) {
     camera={...layout.camera};autoFit=false;view();
   } else fit();
@@ -113,21 +124,30 @@ async function restoreLocal() {
 window.addEventListener("pagehide",()=>{
   if(!unsaved && !pendingSaves) try {workspace?.remember(localView());} catch { /* the circuit is already saved */ }
 });
-let rendered,timed=false;
+let rendered,geometry,scene,lastMeasurement,timed=false;
 const clock=new Timeline((ns,events)=>runner.advance(ns,events),()=>{
   if(!timed || problem) return;
-  frame=clock.trace?.read(clock.cursor);
-  renderBoard();readings();
+  if(clock.stopped || frame?.atNs!==String(clock.cursor)) {
+    frame=clock.trace?.read(clock.cursor);
+    renderBoard();
+  }
+  readings();
 });
 const updateScope=setupScope(clock);
 function atCursor(part) {
   const bits=timed && clock.trace?.bits.get(part?.id);
-  return bits && (clock.reviewing || clock.replay && clock.playing)
+  return bits && (clock.stopped || clock.reviewing || clock.replay && clock.playing)
     ? {...part,...bits.at(clock.cursor)}:part;
 }
 function renderBoard() {
-  const visible=timed && clock.trace?.bits.size?{...doc,parts:doc.parts.map(atCursor)}:doc;
-  const out=draw(visible,selected,frame,nets,start);
+  geometry??=layout(doc);
+  const next=geometry.windowAt(camera,board.clientWidth,board.clientHeight);
+  if(!start) $("#pending").removeAttribute("d");
+  if(next===scene && scene.overview && scene.selected===selected) return;
+  scene=next;
+  scene.selected=selected;
+  board.classList.toggle("overview",scene.overview);
+  const out=draw(scene,selected,frame,nets,start,atCursor);
   endpoints=out.endpoints;
   const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
   // A switch or a solver reply normally changes only a few symbols. Keep
@@ -150,32 +170,41 @@ function renderBoard() {
   if (active) for (const kind of ["part","wire","pin"]) {
     if (active[kind]) board.querySelector(`[data-${kind}="${active[kind]}"]`)?.focus({preventScroll:true});
   }
-  if (!start) $("#pending").removeAttribute("d");
   $("#empty-board").hidden=doc.parts.length!==0;
 }
 function readings() {
   const active=timed?clock.playing || clock.pending:running;
   const item=atCursor(selection());
+  // A pointer may have selected another bank between animation frames.
+  if(item?.type==="repeat" && BigInt(position)>BigInt(item.count)) position="1";
   if(timed) {
-    updateScope(item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse"),nets,problem);
+    let probe=item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse");
+    if(probe?.type==="repeat" && frame) {
+      probe={...probe,id:resolvePath(frame,bankPath(probe,position)),label:probe.id+" · "+position};
+    }
+    updateScope(probe,nets,problem);
     if(item?.bit!==undefined) {
       for(const button of $("#fields").querySelectorAll("[data-bit]")) {
         button.classList.toggle("chosen",item.bit===(button.dataset.bit==="1"));
       }
     }
   }
-  $("#metrics").innerHTML=metrics(item,frame,nets,active,problem,timed?clock.mode:undefined);
+  const measurement=metrics(item,frame,nets,active,problem,timed?clock.mode:undefined,position);
+  if(measurement!==lastMeasurement) {
+    $("#metrics").innerHTML=measurement;
+    lastMeasurement=measurement;
+  }
   $("#diagnostic").hidden=!problem;
   $("#diagnostic span").textContent=problem;
   const target=[...faults][0];
   $("#diagnostic button").hidden=!target;
   if(target) $("#diagnostic button").textContent=target+" 보기";
   const state=problem?"계산 오류":timed?clock.mode:!running?"정지됨":!doc.parts.length?"준비됨":frame?"실행 중":"계산 중";
-  $("#status").innerHTML='<em></em>'+state;
+  if($("#status").textContent!==state) $("#status").innerHTML='<em></em>'+state;
   $("#status").className=problem?"bad":frame&&active?"live":"";
-  const label=active?(timed?"일시정지":"정지"):"실행";
+  const label=timed && clock.stopped?"재시작":active?(timed?"일시정지":"정지"):"실행";
   const run=$("#run");
-  run.disabled=timed && (!clock.trace || !!problem || clock.interrupt);
+  run.disabled=timed && !clock.stopped && (!clock.trace || !!problem || clock.interrupt);
   if(run.getAttribute("aria-label")===label) return;
   run.innerHTML=icon(active?"pause":"play",17)+"<span>"+label+"</span>";
   run.title="시뮬레이션 "+label+" (Space)";
@@ -187,7 +216,10 @@ function paint() {
   $("#title").textContent=doc.name;
   document.title=doc.name+" · 회로 실험실 0.1";
   $("#counts").textContent=`부품 ${doc.parts.length}개   ·   배선 ${doc.wires.length}개`;
-  $("#fields").innerHTML=fields(item);
+  if(item?.type==="repeat") {
+    try {rowIndex(position,item.count);} catch {position="1";}
+  } else position="1";
+  $("#fields").innerHTML=fields(item,position);
   $("#properties").classList.toggle("no-item",!item);
   const wiring=start?"연결할 두 번째 단자를 누르세요.":"연결할 첫 번째 단자를 누르세요.";
   const guide=$("#wiring-guide");
@@ -203,7 +235,7 @@ function paint() {
   renderBoard(); readings();
 }
 const failures={
-  WORKER_FAILURE:"계산 엔진을 시작할 수 없습니다. 실행을 다시 시도하세요.",
+  WORKER_FAILURE:"계산 엔진이 응답하지 않습니다. 회로를 파일로 저장한 뒤 다시 시도하세요.",
   VOLTAGE_CONFLICT:"전압 조건이 충돌합니다. 전원 양단이 직접 연결됐는지 확인하세요.",
   SINGULAR_NETWORK:"계산할 수 없는 연결입니다. 배선과 저항값을 확인하세요.",
   NON_CONVERGENCE:"출력이 안정되지 않습니다. 되먹임 연결을 확인하세요.",
@@ -214,9 +246,9 @@ const failures={
   INVALID_NUMBER:"숫자 형식을 확인하세요.", INVALID_UNIT:"단위를 확인하세요.",
   UNBALANCED_CURRENT:"전류 계산 오차가 큽니다. 부품값을 확인하세요.",
 };
-const runner=createRunner(Solver,(result,error)=>{
+const runner=createRunner(Solver,(result,error,compact)=>{
   frame=result;
-  if(timed && result) clock.ready(result,doc.parts);
+  if(timed && result) clock.ready(result,doc.parts,compact);
   if(error) {
     if(timed) clock.halt();
     const ids=new Set([error.part,...(error.parts??[])]);
@@ -246,7 +278,8 @@ function simulate() {
   runner.run(model);
 }
 function commit(before,compute=true) {
-  past.push(before); future=[]; start=null;
+  geometry=null;
+  past.push(historyEntry(doc,before)); future=[]; start=null;
   saveLocal();
   if (compute) simulate();
   paint();
@@ -258,9 +291,11 @@ function change(edit,compute=true) {
 function historyStep(undo) {
   const from=undo?past:future;
   if(!from.length) return;
-  (undo?future:past).push({doc,view:localView()});
   const previous=from.pop();
-  setProject(structuredClone(previous.doc),previous.view);
+  const next=historyDocument(doc,previous);
+  (undo?future:past).push(historyEntry(next,{doc,view:localView()}));
+  // Do not mutate objects still referenced by queued saves or redo entries.
+  setProject(structuredClone(next),previous.view);
   start=null;
   simulate(); saveLocal(); paint();
 }
@@ -270,7 +305,8 @@ function view() {
   $("#world").setAttribute("transform",`translate(${tx} ${ty}) scale(${k})`);
   const dot=k<0.65?32:16;
   $("#dots").setAttribute("patternTransform",`translate(${tx-1} ${ty-1}) scale(${dot*k/16})`);
-  $("#percent").textContent=Math.round(k*100)+"%";
+  $("#percent").textContent=(k<.01?"<1":Math.round(k*100))+"%";
+  if(geometry && geometry.windowAt(camera,board.clientWidth,board.clientHeight)!==scene) renderBoard();
 }
 function fit() {
   autoFit=true;
@@ -280,15 +316,19 @@ function fit() {
     minY=Math.min(minY,y);maxY=Math.max(maxY,y);
   }
   const w=maxX-minX+228,h=maxY-minY+166;
-  const k=Math.min(1.22,(board.clientWidth-(mobile.matches?10:36))/w,(board.clientHeight-155)/h);
-  camera={x:(minX+maxX)/2,y:(minY+maxY)/2+8,k:doc.parts.length?Math.max(.05,Math.floor(k*100)/100):1};
+  // In landscape the waveform and controls can leave less vertical room
+  // than the usual toolbar margin. Keep a usable fraction of the canvas.
+  const available=Math.max(board.clientHeight*.45,board.clientHeight-155);
+  const k=Math.min(1.22,(board.clientWidth-(mobile.matches?10:36))/w,available/h);
+  const scale=k<.05?Math.max(1e-14,k):Math.floor(k*100)/100;
+  camera={x:(minX+maxX)/2,y:(minY+maxY)/2+8,k:doc.parts.length?scale:1};
   view();
 }
 function world(e) {
   const b=board.getBoundingClientRect();
   return {x:(e.clientX-b.left-b.width/2)/camera.k+camera.x,y:(e.clientY-b.top-b.height/2)/camera.k+camera.y};
 }
-const clampZoom=k=>Math.min(4,Math.max(.05,k));
+const clampZoom=k=>Math.min(4,Math.max(Math.min(camera.k,.05),k));
 function zoom(k,e) {
   const p=e?world(e):camera;
   k=clampZoom(k);
@@ -337,7 +377,7 @@ function connect(pin) {
   });
 }
 function setBit(part,bit) {
-  if(!timed || !clock.trace || problem) return change(()=>{part.bit=bit;});
+  if(!timed || !clock.trace || clock.stopped || problem) return change(()=>{part.bit=bit;});
   if(clock.reviewing || clock.playing && clock.replay) {
     notice("기록 끝으로 이동하거나 초기화한 뒤 입력을 바꾸세요.");
     paint();return;
@@ -388,12 +428,50 @@ function modal(title,html,action) {
   $("#dialog h2").textContent=title;
   $("#content").innerHTML=html;
   dialog.returnValue="";
-  dialog.onclose=()=>{ if (dialog.returnValue==="ok") action?.(); };
+  dialog.onclose=()=>{
+    if (dialog.returnValue==="ok") action?.();
+    dialog.onclose=null;
+    $("#content").replaceChildren();
+  };
   dialog.showModal();
 }
 function loadCircuit(next,layout) {
   mode="select";main.dataset.panel="";
   change(()=>setProject(next,layout));
+}
+function locate(item) {
+  selected=item.id;start=null;mode="select";main.dataset.panel="";
+  const {x,y}=item.type?item:endpoints.get(item.a);
+  camera={x,y,k:Math.max(1,camera.k)};
+  autoFit=false;view();paint();
+  board.querySelector(`[data-${item.type?"part":"wire"}="${selected}"]`)?.focus({preventScroll:true});
+}
+function searchProject() {
+  const items=all();
+  let first;
+  modal("회로에서 찾기",`<input class="lab-field" id="locate" type="search" aria-label="부품 이름 또는 번호, 배선 번호" placeholder="부품 이름 또는 번호, 배선 번호">
+    <div id="matches"></div><button class="lab-button" data-kind="primary" value="ok">첫 결과로 이동</button>`,()=>{if(first) locate(first);});
+  const input=$("#locate"),list=$("#matches");
+  function search() {
+    const query=input.value.trim().toLowerCase();
+    const matches=items.filter(p=>p.id.toLowerCase().includes(query) ||
+      (catalog[p.type]?.name??"배선").toLowerCase().includes(query));
+    const exact=matches.findIndex(p=>p.id.toLowerCase()===query);
+    if(exact>0) matches.unshift(...matches.splice(exact,1));
+    first=matches[0];
+    list.textContent=!matches.length?"일치하는 항목이 없습니다.":matches.length>20?
+      `상위 20개 표시 · 전체 ${matches.length}개. 번호를 입력해 범위를 좁히세요.`:`검색 결과 ${matches.length}개`;
+    list.nextElementSibling.disabled=!first;
+    for(const item of matches.slice(0,20)) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=item.id+" · "+(catalog[item.type]?.name??"배선");
+      button.onclick=()=>{dialog.close();locate(item);};
+      list.append(button);
+    }
+    list.scrollTop=0;
+  }
+  input.oninput=search;search();input.focus();
 }
 function command(cmd) {
   const p=selection();
@@ -415,12 +493,7 @@ function command(cmd) {
     case "dismiss":displayStorage();break;
     case "fault": {
       const target=doc.parts.find(p=>faults.has(p.id));
-      if(target) {
-        selected=target.id;start=null;mode="select";main.dataset.panel="";
-        camera={...camera,x:target.x,y:target.y};
-        autoFit=false;view();paint();
-        board.querySelector(`[data-part="${selected}"]`)?.focus({preventScroll:true});
-      }
+      if(target) locate(target);
       break;
     }
     case "previous": {
@@ -432,7 +505,8 @@ function command(cmd) {
       break;
     }
     case "open":$("#file").click();break;
-    case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "locate":return searchProject();
+    case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
     case "close":dialog.close("cancel");break;
     case "help":modal("사용법과 단축키",shortcuts);break;
     case "rename":
@@ -443,12 +517,14 @@ function command(cmd) {
       $("#rename").select();break;
     case "run":
       if(!timed) {running=!running;simulate();paint();}
+      else if(clock.stopped) {simulate();paint();}
       else if(!$("#run").disabled) {
         if(clock.playing || clock.pending) clock.pause();
         else clock.play();
       }
       break;
     case "step":clock.step(Math.round(parseFloat($("#increment").value)*1e6));break;
+    case "stop-time":runner.stop();clock.stop();break;
     case "reset-time":simulate();paint();break;
     case "replay":clock.play(true);break;
     case "scope":
@@ -481,8 +557,39 @@ $("#fields").addEventListener("keydown",e=>{
     e.preventDefault();editValue(e.target);
   }
 });
-$("#fields").addEventListener("submit",e=>{e.preventDefault();editValue(e.target.querySelector("input:focus"));});
-$("#fields").addEventListener("change",e=>{if(e.target.matches("#property input")) editValue(e.target);});
+function choosePosition(value) {
+  const bank=selection();
+  try {rowIndex(value,bank.count);}
+  catch {$("#bank-error").textContent="1부터 반복 개수 사이의 정수를 입력하세요.";return;}
+  position=value;paint();
+}
+$("#fields").addEventListener("submit",e=>{
+  e.preventDefault();
+  if(e.target.id==="goto-bank") return choosePosition($("#bank-position").value.trim());
+  if(e.target.id==="resize-bank") {
+    const bank=selection(),count=$("#bank-count").value.trim();
+    try {bankSettings({...bank,count});}
+    catch {
+      $("#bank-error").textContent="양의 정수를 입력하세요. 개별 변경 위치보다 작게 줄일 수 없습니다.";
+      return;
+    }
+    if(count!==bank.count) change(()=>{bank.count=count;});
+    else paint();
+    return;
+  }
+  editValue(e.target.querySelector("input:focus"));
+});
+$("#fields").addEventListener("change",e=>{
+  if(e.target.matches("#property input")) return editValue(e.target);
+  const bank=selection(),model=e.target.value;
+  if(e.target.id==="bank-default") change(()=>{bank.model=model;});
+  if(e.target.id==="bank-override") change(()=>{
+    const index=rowIndex(position,bank.count);
+    const edits=bank.overrides.filter(edit=>edit.index!==index);
+    if(model) edits.push({index,model});
+    bank.overrides=edits;
+  });
+});
 $("#file").onchange=async e=>{
   const file=e.target.files[0]; e.target.value="";
   if(!file) return;
@@ -500,6 +607,7 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(!b) return;
   if(b.dataset.cmd) command(b.dataset.cmd);
+  if(b.dataset.position) choosePosition(b.dataset.position);
   if(b.dataset.preset) change(()=>{selection().value=b.dataset.preset;});
   if(b.dataset.bit!==undefined) setBit(selection(),b.dataset.bit==="1");
 });
@@ -532,14 +640,15 @@ function beginTouch(e) {
   board.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,e);
   if(touches.size===1) {
-    firstTouch={selected,start};
+    firstTouch={selected,start,position};
     return false;
   }
   if(touches.size===2) {
     // A second finger can arrive after a component drag or a wire preview began.
-    if(pointer?.before) doc=pointer.before.doc;
+    if(pointer?.before) {doc=pointer.before.doc;geometry=null;}
     pointer=null;
     selected=firstTouch.selected;
+    position=firstTouch.position;
     start=firstTouch.start;
     $("#pending").removeAttribute("d");
     paint();
@@ -581,7 +690,7 @@ function endTouch(e) {
 function targetAt(e) {
   const hit=document.elementFromPoint(e.clientX,e.clientY);
   const target=hit?.closest("[data-pin],[data-wire],[data-part]")?.dataset??{};
-  if(e.pointerType!=="touch" || !board.contains(hit)) return target;
+  if(e.pointerType!=="touch" || scene.overview || !board.contains(hit)) return target;
   // Keep a finger-sized target at normal zoom. Resolve close gate inputs by distance.
   const pt=world(e);
   let closest=null;
@@ -590,7 +699,7 @@ function targetAt(e) {
     const part=doc.parts.find(p=>p.id===target.part);
     if(part) limit=Math.min(limit,Math.hypot(part.x-pt.x,part.y-pt.y));
   }
-  for(const pin of endpoints.values()) {
+  for(const {terminals} of scene.visible) for(const pin of terminals) {
     const distance=Math.hypot(pt.x-pin.x,pt.y-pin.y);
     if(distance<=limit) {
       closest=pin.key;
@@ -600,7 +709,7 @@ function targetAt(e) {
   return closest?{pin:closest}:target;
 }
 function cancelPointer() {
-  if(pointer?.before) doc=pointer.before.doc;
+  if(pointer?.before) {doc=pointer.before.doc;geometry=null;}
   pointer?.ghost?.remove();
   pointer=null;
   touches.clear();
@@ -632,7 +741,9 @@ board.onpointerdown=e=>{
   if(e.pointerType==="touch" && beginTouch(e)) return;
   menu(false);board.focus({preventScroll:true});
   const {part,wire,pin}=targetAt(e);
-  if(space || mode==="hand" || e.button===1) {begin(e,"pan");if(space)space="pan";}
+  if(scene.overview && !space && mode!=="hand" && e.button===0) {
+    begin(e,"pan");pointer.overview=true;
+  } else if(space || mode==="hand" || e.button===1) {begin(e,"pan");if(space)space="pan";}
   else if(pin) {
     if(start && e.pointerType==="touch") {
       begin(e,"finish-wire");
@@ -643,8 +754,9 @@ board.onpointerdown=e=>{
     }
   } else if(start) {begin(e,"pan");}
   else if(part && mode==="select") {
-    begin(e,"part");selected=part;
-    pointer.before=snapshot();
+    begin(e,"part");
+    if(selected!==part) position="1";
+    selected=part;
     const p=selection();pointer.ox=p.x;pointer.oy=p.y;
   } else if(wire) {
     begin(e,"done");selected=wire;paint();
@@ -674,9 +786,11 @@ window.addEventListener("pointermove",e=>{
     }
     d.ghost.style.transform=`translate(${e.clientX+8}px,${e.clientY+10}px)`;
   } else if(d.action==="part") {
+    d.before??=snapshot();
     const p=selection();
     p.x=grid(d.ox+dx/camera.k);p.y=grid(d.oy+dy/camera.k);
     autoFit=false;
+    geometry.move(p);
     renderBoard();
   } else if(d.action==="pan") {
     camera.x-=dx/camera.k;camera.y-=dy/camera.k;
@@ -702,7 +816,10 @@ window.addEventListener("pointerup",e=>{
     if(d.moved) commit(d.before,false);
     else activate(selected);
   }
-  if(d.action==="pan" && !d.moved) {selected=null;start=null;paint();}
+  if(d.action==="pan" && !d.moved) {
+    if(d.overview) {camera={...world(e),k:1};autoFit=false;view();}
+    else {selected=null;start=null;paint();}
+  }
 });
 window.addEventListener("pointercancel",e=>{
   if(touches.has(e.pointerId) || e.pointerId===pointer?.id) cancelPointer();
@@ -719,6 +836,9 @@ window.addEventListener("keydown",e=>{
     menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
   }
   const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey) && k==="f" && !pointer && !touches.size) {
+    e.preventDefault();command("locate");return;
+  }
   if(e.target.matches("input,textarea,select")) {
     if((e.ctrlKey||e.metaKey) && (k==="s"||k==="o")) {
       e.preventDefault();

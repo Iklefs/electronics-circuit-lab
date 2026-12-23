@@ -24,7 +24,7 @@ export function createRunner(Solver,deliver,receive,complete) {
         complete(Number(data.targetNs));
       } else if(data.type==="ready" && pending==="load") {
         pending=null;
-        deliver(data.frame);
+        deliver(data.frame,undefined,data.compact);
       } else if(data.type==="error") {
         pending=null;
         deliver(null,data.diagnostic);
@@ -44,7 +44,7 @@ export function createRunner(Solver,deliver,receive,complete) {
       worker??=start();
       revision=document.revision;
       pending="load";
-      worker.postMessage({type:"load",document});
+      worker.postMessage({type:"load",document,compact:true});
     } catch {fail();}
   }
   function advance(ns,events) {

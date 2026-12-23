@@ -1,3 +1,4 @@
+import {bankSettings,bankChips} from "./bank.js";
 import { quantity } from "../simulation/model.js";
 
 const two = [[-64, 0], [64, 0]];
@@ -18,6 +19,7 @@ export const catalog = {
   not:      { name:"NOT", ref:"U", pins:two },
   and:      { name:"AND", ref:"U", pins:logic },
   or:       { name:"OR", ref:"U", pins:logic },
+  repeat:   { name:"반복 모듈", ref:"B", pins:[[-64,0]] },
   xor:      { name:"XOR", ref:"U", pins:logic },
 };
 
@@ -25,6 +27,7 @@ export const grid = n => Math.round(n / 16) * 16;
 export function make(type,id,x,y,settings={}) {
   const {rotation=0,value,bit} = catalog[type];
   return {type,id,x:grid(x),y:grid(y),rotation,
+    ...(type==="repeat" && {count:"2",model:"not",overrides:[]}),
     ...(value !== undefined && {value}), ...(bit !== undefined && {bit}), ...catalog[type].voltages, ...settings};
 }
 
@@ -81,6 +84,11 @@ export const examples = {
     make("pulse","P1",-160,0),make("resistor","R1",80,0,{value:"1 k",rotation:1}),
     make("ground","GND1",-160,112),make("probe","OUT1",224,-112),
   ],[["P1:0","R1:0"],["R1:1","GND1:0"],["GND1:0","P1:1"],["R1:0","OUT1:0"]]),
+  repeat: () => circuit("반복 모듈 실험", [
+    make("input","IN1",-160,0),
+    make("repeat","B1",112,0,{count:"1000000000000000000000000",
+      overrides:[{index:"999999999999999999999999",model:"buf"}]}),
+  ],[["IN1:0","B1:0"]]),
   blank: () => circuit("새 회로",[],[]),
 };
 
@@ -103,6 +111,7 @@ export function restore(data) {
     ids.add(p.id);
     const part=make(p.type,p.id,p.x,p.y,{rotation:p.rotation});
     const def=catalog[p.type];
+    if(p.type==="repeat") Object.assign(part,bankSettings(p));
     if (def.unit) part.value=checkedValue(p.value,def.unit);
     for(const key of Object.keys(def.voltages??{})) {
       if(Object.hasOwn(p,key)) part[key]=checkedValue(p[key],"V");
@@ -148,7 +157,7 @@ export function netlist(doc, revision) {
   const nets = new Map(doc.parts.flatMap(pins).map(t=>[t.key,root(t.key)]));
   nets.set("reference",root("g"));
   const parts=[];
-  let powered=false;
+  let powered=false,repeats=false;
   for (const part of doc.parts) {
     const {id,type,bit,value}=part;
     const nodes=catalog[type].pins.map((_,i)=>nets.get(id+":"+i));
@@ -161,11 +170,16 @@ export function netlist(doc, revision) {
       case "switch": parts.push({id,type,p,n,closed:bit}); break;
       case "input": parts.push({id,type:"dc",p,n:root("g"),value:bit?"5 V":"0 V"}); break;
       case "ground": case "junction": case "probe": break;
+      case "repeat":
+        powered=repeats=true;
+        parts.push({id,type,model:part.model,count:part.count,overrides:part.overrides,
+          pins:{a:p,z:null,v:"rail",g:root("g")}});
+        break;
       default:
         powered=true;
         parts.push({id,type,inputs:nodes.slice(0,-1),out:nodes.at(-1),vcc:"rail",gnd:root("g")});
     }
   }
   if (powered) parts.push({id:"supply",type:"dc",p:"rail",n:root("g"),value:"5 V"});
-  return {nets, model:{schema:1,revision,parts,ground:root("g")}};
+  return {nets, model:{schema:1,revision,parts,ground:root("g"),...(repeats&&{chips:bankChips})}};
 }

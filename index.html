@@ -17,6 +17,7 @@
     <button id="project" aria-label="회로 메뉴와 예제" aria-controls="menu" aria-expanded="false"><b id="title"></b><i data-icon="down"></i></button>
     <span id="saved" role="status"></span>
     <div id="menu" hidden>
+      <button data-cmd="locate"><i data-icon="search"></i>회로에서 찾기</button>
       <button data-cmd="rename"><i data-icon="edit"></i>이름 변경</button>
       <button data-cmd="blank"><i data-icon="new"></i>새 회로</button>
       <button data-cmd="save-as" id="save-as" hidden><i data-icon="save"></i>다른 이름으로 저장…</button>
@@ -25,6 +26,7 @@
       <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>
       <button data-cmd="rc"><i data-icon="pulse"></i>RC 충전</button>
       <button data-cmd="pulse"><i data-icon="pulse"></i>펄스 전원 실험</button>
+      <button data-cmd="repeat"><i data-icon="chip"></i>반복 모듈 실험</button>
       <button data-cmd="logic"><i data-icon="chip"></i>논리 게이트 실험</button>
     </div>
     <div class="spacer"></div>
@@ -76,6 +78,10 @@
         <span class="divider"></span>
         <button class="icon" data-cmd="fit" title="전체 보기 (F)"><i data-icon="fit"></i></button>
       </div>
+      <div id="overview-guide" class="float">
+        원하는 위치를 눌러 확대하세요
+        <button data-cmd="locate"><i data-icon="search"></i>찾기</button>
+      </div>
       <div id="notice" role="status" hidden></div>
     </section>
     <aside id="properties">
@@ -91,10 +97,15 @@
       <select id="increment" aria-label="한 단계 간격">
         <option>0.25 ms</option><option>1 ms</option><option>10 ms</option><option selected>50 ms</option><option>100 ms</option><option value="1000">1 s</option>
       </select>
+      <button data-cmd="stop-time" title="계산 중지 · 마지막 측정은 유지하고 재시작하면 0 ms로 돌아갑니다">중지</button>
       <button data-cmd="reset-time">초기화</button>
       <button data-cmd="replay">기록 재생</button>
       <select id="speed" aria-label="실행 및 재생 배속">
         <option>0.5×</option><option selected>1×</option><option>2×</option>
+      </select>
+      <select id="retention" aria-label="파형 기록 보관 구간" title="선택한 구간보다 오래된 기록은 지워집니다">
+        <option value="Infinity">전체 보관</option><option value="1000000000">최근 1초 보관</option>
+        <option value="10000000000">최근 10초 보관</option><option value="60000000000">최근 60초 보관</option>
       </select>
       <button data-cmd="scope" aria-expanded="true" aria-controls="scope"><i data-icon="pulse"></i>파형</button>
     </div>

@@ -4,6 +4,8 @@ let simulation;
 let revision;
 let lastValidNs;
 let batchSize;
+let stream;
+let interactive;
 let acknowledge;
 let requests = Promise.resolve();
 const send = message => self.postMessage({ revision, ...message });
@@ -31,7 +33,7 @@ async function handle(data) {
   try {
     if (data.type === "load") {
       revision = data.document?.revision;
-      simulation = undefined;
+      simulation = stream = undefined;
       lastValidNs = undefined;
       simulation = createSimulation(data.document, data.options);
       lastValidNs = "0";
@@ -39,7 +41,11 @@ async function handle(data) {
       // Approximate a message budget in component and node readings.
       const width = Object.keys(frame.parts).length + Object.keys(frame.nodes).length;
       batchSize = Math.max(1, Math.min(32, Math.floor(8192 / Math.max(1, width))));
-      send({ type: "ready", frame });
+      interactive = data.compact;
+      const compact = interactive && simulation.compactStream();
+      stream = compact || simulation.samplesUntil;
+      if (compact) batchSize = 32;
+      send({ type: "ready", frame, ...(compact && { compact: true }) });
     } else if (data.type === "read") {
       if (!simulation) throw new SimulationError("NOT_LOADED");
       const { id, address } = data;
@@ -47,13 +53,17 @@ async function handle(data) {
     } else if (data.type === "advance" || data.type === "step") {
       if (!simulation) throw new SimulationError("NOT_LOADED");
       let targetNs = data.type === "step" ? simulation.clockTargetNs(data.id) : data.targetNs;
-      for (const frame of simulation.samplesUntil(targetNs, data.events)) {
+      let batchStart = performance.now();
+      for (const frame of stream(targetNs, data.events)) {
         frames.push(frame);
         lastValidNs = frame.atNs;
         // Yield control at a committed sample, even for very fast clocks.
-        if (frames.length >= batchSize && await flush()) {
-          targetNs = lastValidNs;
-          break;
+        if (frames.length >= batchSize || frame.frame || (interactive && performance.now() - batchStart > 16)) {
+          if (await flush()) {
+            targetNs = lastValidNs;
+            break;
+          }
+          batchStart = performance.now();
         }
       }
       await flush();

@@ -1,4 +1,4 @@
-import { catalog, pins, route } from "./circuit.js";
+import { catalog } from "./circuit.js";
 import { symbol } from "./art.js";
 import { D } from "../simulation/model.js";
 
@@ -21,6 +21,10 @@ const text = (x,y,s,cls="",a="middle")=>`<text x="${x}" y="${y}" class="${cls}" 
 const mono = (p,def)=>p.value!==undefined ? p.value+(/[a-zA-Zµμ]$/.test(p.value)?"":" ")+def.unit : "";
 function labels(p,lit) {
   const {type,id}=p, def=catalog[type];
+  if (type==="repeat") {
+    const count=p.count.length<=9?p.count:/^10+$/.test(p.count)?"10^"+(p.count.length-1):p.count.slice(0,7)+"…";
+    return text(0,-50,id,"ref")+text(0,58,"× "+count,"sub");
+  }
   if (type==="junction") return text(0,-20,id,"ref");
   if (type==="ground") return text(0,64,"GND","sub");
   const value=type==="led"?"LED":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
@@ -53,18 +57,36 @@ function body(p,selected,reading,v) {
     ${labels(p,on)}
   </g>`;
 }
-export function draw(doc,selected,frame,nets,start) {
-  const endpoints=new Map(), linked=new Set();
-  for (const p of doc.parts) for (const t of pins(p)) endpoints.set(t.key,t);
-  const wires=doc.wires.map(w=>{
-    const a=endpoints.get(w.a),b=endpoints.get(w.b);
-    linked.add(w.a); linked.add(w.b);
-    const d=pathOf(route(a,b));
+export function draw(scene,selected,frame,nets,start,atCursor=p=>p) {
+  const {visible,endpoints}=scene;
+  if(scene.overview) {
+    // At this scale labels are unreadable. Batch the overview into two
+    // paths and switch back to interactive symbols when the user zooms in.
+    const paths=scene.overviewPaths??={
+      wires:scene.wires.map(({points})=>pathOf(points)).join(""),
+      parts:visible.map(({part:p})=>`M${p.x-46} ${p.y-26}h92v52h-92Z`).join(""),
+    };
+    const active=visible.find(({part})=>part.id===selected)?.part;
+    const marker=active?`<circle cx="${active.x}" cy="${active.y}" r="82" fill="none" stroke="var(--blue)" stroke-width="20"/>`:"";
+    return {parts:[],endpoints,wires:`<path class="overview-wire" d="${paths.wires}"/>`,
+      terminals:`<path class="overview-part" d="${paths.parts}"/>${marker}`};
+  }
+  // The paths and terminals are static across solver updates. Rebuild
+  // them on a different selection, wiring gesture or viewport.
+  if(scene.links?.selected!==selected || scene.links?.start!==start || !scene.links) {
+    scene.links=drawLinks(scene,selected,start);
+  }
+  const parts=visible.map(({part:p})=>body(atCursor(p),p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0")));
+  return {parts,...scene.links,endpoints};
+}
+function drawLinks(scene,selected,start) {
+  const {visible,linked}=scene;
+  const wires=scene.wires.map(({wire:w,points})=>{
+    const d=pathOf(points);
     return `<g class="wire ${w.id===selected?"selected":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
   }).join("");
-  const parts=doc.parts.map(p=>body(p,p.id===selected,frame?.parts[p.id],potential(frame,nets,p.id+":0")));
-  const terminals=[...endpoints.values()].map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
+  const terminals=visible.flatMap(entry=>entry.terminals).map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
     <circle r="14" fill="transparent"/><circle class="port" r="5"/>
   </g>`).join("");
-  return {parts,terminals,wires,endpoints};
+  return {terminals,wires,selected,start};
 }

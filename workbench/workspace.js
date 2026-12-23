@@ -1,3 +1,4 @@
+import {historyEntry,historyDocument} from "./history.js";
 import {restore} from "./circuit.js";
 
 const legacy="circuit-lab:workspace:1";
@@ -7,7 +8,8 @@ const conflict=()=>new DOMException("Newer workspace","ConflictError");
 
 export function validView(view) {
   const c=view?.camera;
-  return c && [c.x,c.y,c.k].every(Number.isFinite) && c.k>=0.05 && c.k<=4 &&
+  return c && [c.x,c.y,c.k].every(Number.isFinite) && c.k>=1e-14 && c.k<=4 &&
+    (view.position===undefined || typeof view.position==="string" && /^[1-9]\d*$/.test(view.position)) &&
     typeof view.autoFit==="boolean" && (view.selected==null || typeof view.selected==="string");
 }
 
@@ -19,10 +21,21 @@ function read(key,raw) {
   return {key,seq,time,doc:restore(doc),view:validView(view)?view:null,history};
 }
 
-function readHistory(history) {
-  const step=({doc,view})=>({doc:restore(doc),view:validView(view)?view:null});
-  if(!Array.isArray(history.past)||!Array.isArray(history.future)) throw Error("history");
-  return {past:history.past.map(step),future:history.future.map(step)};
+function readHistory(history,current) {
+  function stack(entries) {
+    if(!Array.isArray(entries)) throw Error("history");
+    let base=current;
+    const result=[];
+    for(let i=entries.length-1;i>=0;i--) {
+      const entry=entries[i];
+      const doc=restore(historyDocument(base,entry));
+      const view=validView(entry.view)?entry.view:null;
+      result.push(historyEntry(base,{doc,view}));
+      base=doc;
+    }
+    return result.reverse();
+  }
+  return {past:stack(history.past),future:stack(history.future)};
 }
 
 function localSlots(storage) {
@@ -45,7 +58,7 @@ export function openWorkspace(storage,journal) {
   let history={past:[],future:[]},historyDamaged=false;
   if(current) {
     if(current.history!==undefined) {
-      try {history=readHistory(current.history);} catch {historyDamaged=true;}
+      try {history=readHistory(current.history,current.doc);} catch {historyDamaged=true;}
     }
     try {
       const last=JSON.parse(storage.getItem(bookmark));

@@ -142,7 +142,7 @@ export function createSimulation(document, { optimize = true, observe } = {}) {
   }
   commit(0n);
   let horizon = 0n;
-  function* samplesUntil(targetNs, events = []) {
+  function* samples(targetNs, events = []) {
     const end = ns(targetNs);
     if (end < horizon) throw new SimulationError("TIME_REVERSED");
     if (!Array.isArray(events)) throw new SimulationError("INVALID_EVENTS");
@@ -163,8 +163,31 @@ export function createSimulation(document, { optimize = true, observe } = {}) {
       }
       commit(at);
       horizon = at;
-      yield structuredClone(current);
+      yield current;
     }
+  }
+  function* samplesUntil(targetNs, events) {
+    for (const frame of samples(targetNs, events)) yield structuredClone(frame);
+  }
+  // Private stream per consumer. Slot 0 is the snapshot at subscription.
+  // Compare identities from the solver cache, never rounded measurements.
+  // A changed state is sent in full before its slot can be referenced.
+  function compactStream() {
+    if (!model.reusable || state.clocks.size !== 1) return;
+    const slots = [current.parts];
+    let next = 1;
+    return function* stream(targetNs, events) {
+      for (const frame of samples(targetNs, events)) {
+        const slot = slots.indexOf(frame.parts);
+        if (slot >= 0) yield { atNs: frame.atNs, slot };
+        else {
+          const replaced = next;
+          slots[replaced] = frame.parts;
+          next = 1 - next;
+          yield { atNs: frame.atNs, slot: replaced, frame: structuredClone(frame) };
+        }
+      }
+    };
   }
   function clockTargetNs(id) {
     const clock = state.clocks.get(id);
@@ -184,7 +207,7 @@ export function createSimulation(document, { optimize = true, observe } = {}) {
     get stats() { return { ...stats, reusedFactors: model.linear?.hits ?? 0 }; },
     get document() { return structuredClone(source); },
     get current() { return structuredClone(current); },
-    samplesUntil,
+    samplesUntil, compactStream,
     advanceTo: (targetNs, events) => [...samplesUntil(targetNs, events)],
   };
 }

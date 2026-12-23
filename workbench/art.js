@@ -46,6 +46,8 @@ export function symbol(type, on=false, level="X") {
     case "junction":return dot(0,0,7);
     case "input":case "probe":return path(type==="input"?"M28 0H48":"M-48 0H-28")+box(-28,-23,56,46,10)+
       `<text transform="rotate(0)" text-anchor="middle" y="10" font-size="30" stroke="none" fill="currentColor">${level}</text>`;
+    case "repeat":return path("M-64 0H-38M-24 -36H48V16M-34 -28H38V24")+
+      box(-40,-20,70,52)+path("M-26 6H-20L-9 -6V18L-20 6M6 6H18")+'<circle cx="-4" cy="6" r="5"/>';
     case "not":return path("M-64 0H-28V-32L26 0 -28 32V0M42 0H64")+'<circle cx="34" r="8"/>';
     case "and":return path("M-64 -16H-28M-64 16H-28M-28 -32H0A32 32 0 0 1 0 32H-28ZM32 0H64");
     case "xor":case "or":return path("M-64 -16H-21M-64 16H-21M-29 -32Q-8 0 -29 32Q16 32 36 0Q16 -32 -29 -32ZM36 0H64")+
