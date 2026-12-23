@@ -1,5 +1,5 @@
 import {catalog,checkedValue,restore,pins,route} from "./circuit.js";
-import {esc,format,levelOf,potential,pathOf} from "./draw.js";
+import {esc,pathOf} from "./draw.js";
 import {icon} from "./art.js";
 import {faceTypes,roles,preview,project,extract} from "./modules.js";
 
@@ -38,7 +38,7 @@ export function bulkPatch(form,parts) {
 }
 
 export function packageDialog(modal,doc,items,apply) {
-  const outside=["switch","input","led","probe","ground","dc","pulse"];
+  const outside=[...faceTypes,"ground","dc","pulse"];
   const defaultInside=items.some(p=>!outside.includes(p.type));
   modal("칩으로 묶기",`<label>칩 이름<input class="lab-field" id="chip-name" value="새 칩" required></label>
     <p>칩에 넣을 부품을 선택하세요. 체크를 해제하면 바깥 회로에 남습니다.</p>
@@ -81,34 +81,8 @@ export function packageDialog(modal,doc,items,apply) {
 export function faceDialog(modal,doc,apply) {
   const parts=doc.parts.filter(p=>faceTypes.includes(p.type));
   modal("외장 구성",`<p>작업대 위에 표시할 입력과 출력을 고르세요. 내부 부품도 직접 조작할 수 있습니다.</p>
-    <div id="face-list" class="choices">${parts.map(p=>`<label><input type="checkbox" value="${p.id}" ${doc.face?.includes(p.id)?"checked":""}>${nameOf(p)}</label>`).join("")||"스위치, 논리 입력, LED 또는 출력 표시를 먼저 추가하세요."}</div>
+    <div id="face-list" class="choices">${parts.map(p=>`<label><input type="checkbox" value="${p.id}" ${doc.face?.includes(p.id)?"checked":""}>${nameOf(p)}</label>`).join("")||"조작 부품이나 표시 장치를 먼저 추가하세요."}</div>
     ${primary("외장 적용")}`,()=>apply(Array.from($("#face-list").querySelectorAll(":checked"),el=>el.value)));
-}
-
-export function updateFace(doc,frame,nets,atCursor) {
-  const front=$("#front");
-  front.hidden=!doc.face?.length;
-  if(front.hidden) {if(front.childElementCount) front.replaceChildren();return;}
-  const items=new Map(doc.parts.map(p=>[p.id,p]));
-  const buttons=doc.face.map(id=>{
-    const part=atCursor(items.get(id));
-    if(part.bit!==undefined) return `<button data-control="${id}" aria-pressed="${part.bit}">${id} · ${part.type==="input"?Number(part.bit):part.bit?"닫힘":"열림"}</button>`;
-    const amps=frame?.parts[id]?.amps;
-    const led=part.type==="led";
-    const value=!frame?"—":led?format(amps,"A"):levelOf(potential(frame,nets,id+":0"));
-    return `<button data-find="${id}" class="${led && Number(amps)>0?"lit":""}">${id} · ${value}</button>`;
-  });
-  buttons.unshift('<button data-cmd="face">외장 편집</button>');
-  while(front.childElementCount>buttons.length) front.lastChild.remove();
-  buttons.forEach((html,i)=>{
-    const old=front.children[i];
-    if(!old) front.insertAdjacentHTML("beforeend",html);
-    else if(old.outerHTML!==html) {
-      const focused=document.activeElement===old;
-      old.outerHTML=html;
-      if(focused) front.children[i].focus({preventScroll:true});
-    }
-  });
 }
 
 // Chip templates are independent snapshots. Never put the surrounding

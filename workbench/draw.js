@@ -20,7 +20,10 @@ export function potential(frame,nets,key) {
 }
 const text = (x,y,s,cls="",a="middle")=>`<text x="${x}" y="${y}" class="${cls}" text-anchor="${a}">${esc(s)}</text>`;
 const mono = (p,def)=>p.value!==undefined ? p.value+(/[a-zA-Zµμ]$/.test(p.value)?"":" ")+def.unit : "";
-function labels(p,lit) {
+export function brightness(reading) {
+  return reading?.relativeLight==null?"—":Math.round(Number(reading.relativeLight)*100)+"%";
+}
+function labels(p,lit,reading,level) {
   const {type,id}=p, def=catalog[type];
   if(type==="chip") {
     const dy=rotationHeight(p)+15;
@@ -32,7 +35,9 @@ function labels(p,lit) {
   }
   if (type==="junction") return text(0,-20,id,"ref");
   if (type==="ground") return text(0,64,"GND","sub");
-  const value=type==="led"?"LED":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
+  const value=type==="led"?(reading?.overRating?"⚠ 정격 초과":"LED "+brightness(reading)):
+    type==="button"?(p.bit?"눌림":"누르기"):type==="buzzer"?toneLabel(level):
+    p.setting!==undefined?p.setting+"%":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
   if (p.rotation%2) {
     const left=type==="dc"||type==="pulse", x=left?-50:54,align=left?"end":"start";
     return text(x,value?-5:5,id,"ref",align)+(value?text(x,18,value,lit?"lit":"sub",align):"");
@@ -54,14 +59,15 @@ function chipSymbol(p) {
         text(Math.sign(x)*64,y+5,name.length>6?name.slice(0,5)+"…":name,"chip-label",x<0?"start":"end");
     }).join("");
 }
+export const toneLabel=level=>level==="1"?"울림":level==="0"?"꺼짐":"X";
 function body(p,selected,reading,v) {
   const {type,id,x,y,rotation}=p;
   const on=type==="led" && Number(reading?.amps)>0;
-  const level=type==="input" ? String(+p.bit) : levelOf(v);
+  const level=type==="meter"?format(v,"V"):type==="input" ? String(+p.bit) : levelOf(v);
   const small=type==="junction", ground=type==="ground";
   const h=type==="chip"?chipHeight(p)+5:small?22:type==="resistor"||type==="switch"?32:46, w=type==="chip"?82:small?22:ground?34:76;
   const button=p.bit!==undefined;
-  return `<g data-part="${id}" class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}" tabindex="0">
+  return `<g data-part="${id}" ${type==="button"?`data-hold="${id}" aria-pressed="${p.bit}"`:""} class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}" tabindex="0">
     <g transform="rotate(${rotation*90})">
       <rect class="hit" x="${-w}" y="${ground?-10:-h}" width="${w*2}" height="${ground?64:h*2}" rx="9"/>
       ${on?`<circle r="70" fill="url(#halo)" opacity="${Math.min(1,.28+Number(reading.relativeLight)*1.65)}"/>`:""}
@@ -69,7 +75,7 @@ function body(p,selected,reading,v) {
         ${type==="chip"?chipSymbol(p):symbol(type,p.bit||on,level)}
       </g>
     </g>
-    ${labels(p,on)}
+    ${labels(p,on,reading,level)}
   </g>`;
 }
 export function draw(scene,selected,frame,nets,start,atCursor=p=>p,multi=new Set()) {

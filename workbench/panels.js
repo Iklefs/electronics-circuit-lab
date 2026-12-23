@@ -1,10 +1,16 @@
 import {partAt} from "../simulation/repeat.js";
 import {bankFields,bankPath} from "./bank.js";
-import {catalog} from "./circuit.js";
+import {catalog,resistance} from "./catalog.js";
+import {adjuster,contact} from "./controls.js";
 import {icon,glyph} from "./art.js";
-import {esc,format,potential,levelOf} from "./draw.js";
+import {esc,format,potential,levelOf,brightness,toneLabel} from "./draw.js";
 
 const definitions = {
+  button:"누르는 동안에만 두 단자가 연결됩니다. 손을 떼면 즉시 열리는 이상적인 접점입니다.",
+  dial:"두 단자 사이의 저항을 150 Ω에서 1,150 Ω까지 바꿉니다. 처음에는 0%입니다. 실제 손잡이의 접촉 저항은 생략합니다.",
+  light:"가상 광원이 밝을수록 저항이 작아집니다. 0%에서 10,180 Ω, 처음 밝기인 100%에서 180 Ω입니다. 실제 센서의 지연과 비선형성은 생략합니다.",
+  meter:"한 단자의 전압을 접지 기준으로 읽습니다. 전류를 소비하지 않는 이상적인 전압계입니다.",
+  buzzer:"접지 기준 3.5 V 이상에서 440 Hz 신호가 켜집니다. 1.5 V 이하에서 꺼지고 X에서는 무음입니다. 전류를 소비하지 않습니다. 소리 켜기를 누르세요.",
   dc:"두 단자 사이에 일정한 전압을 만듭니다.",
   capacitor:"첫 단자(+)와 둘째 단자 사이의 초기 전압에서 충전이나 방전을 시작합니다.",
   pulse:"높은 전압에서 시작해 반 주기마다 두 전압을 번갈아 출력합니다. 듀티비는 50%입니다.",
@@ -29,17 +35,18 @@ export const toolButtons = tools.map(t=>t?
   `<button class="icon" title="${t[1]}" data-cmd="${t[0]}">${icon(t[0])}<span>${t[2]}</span></button>`:'<span class="divider"></span>').join("");
 
 export function library(filter) {
-  const types=Object.keys(catalog);
+  const controls=["button","dial","light","meter","buzzer"];
+  const types=Object.keys(catalog).filter(t=>!controls.includes(t));
   const query=filter.trim().toLowerCase();
-  return [["기본 부품",types.slice(0,8)],["논리 부품",types.slice(8)]].map(([name,list])=>{
-    const items=list.filter(t=>[catalog[t].name,t,catalog[t].ref].some(s=>s.toLowerCase().includes(query)));
+  return [["기본 부품",types.slice(0,8)],["조작과 표시",controls],["논리 부품",types.slice(8)]].map(([name,list])=>{
+    const items=list.filter(t=>[catalog[t].name,t,catalog[t].ref,catalog[t].search??""].some(s=>s.toLowerCase().includes(query)));
     return items.length?`<details open><summary>${name}${icon("down",16)}</summary><div class="tiles">
     ${items.map(t=>`<button data-add="${t}" title="${catalog[t].name} 추가">${glyph(t)}<span>${catalog[t].name}</span></button>`).join("")}
     </div></details>`:"";
   }).join("") || '<p class="empty">일치하는 부품이 없습니다.</p>';
 }
 
-export function fields(item,position) {
+export function fields(item,position,related=[],explain=false) {
   if (!item) return `<div class="empty">${icon("select",30)}<b>부품을 선택하세요</b>부품의 속성과 측정값을<br>여기에서 확인할 수 있습니다.</div>`;
   if(item.type==="chip") return `<div class="identity"><div>${icon("chip")}</div><b>${esc(item.name)}</b><span>${item.id}</span></div>
     <div class="edit-actions"><button data-cmd="enter-chip">내부 보기</button><button data-cmd="unpack">칩 풀기</button>
@@ -50,6 +57,8 @@ export function fields(item,position) {
   const info=def?definitions[type]:"배선을 선택하고 Delete를 누르면 연결이 해제됩니다.";
   let field="";
   if(type==="repeat") field=bankFields(item,position);
+  else if(type==="button") field=contact(id);
+  else if(item.setting!==undefined) field=adjuster(item)+`<p>저항 ${resistance(item)} Ω</p>`;
   else if (def?.unit) {
     field=`<form id="property"><label for="value">${def.field}</label>
       <div class="lab-field"><input id="value" autocomplete="off" spellcheck="false" aria-describedby="error" value="${esc(value)}"><span>${def.unit}</span></div>
@@ -62,6 +71,12 @@ export function fields(item,position) {
     const choices=type==="switch"?["열림","닫힘"]:["0 · 0 V","1 · 5 V"];
     field=`<label>${type==="switch"?"스위치 상태":"입력값"}</label><div class="presets">${choices.map((v,i)=>`<button data-bit="${i}" class="${bit===!!i?"chosen":""}">${v}</button>`).join("")}</div>`;
   } else if (!def) field=`<div class="endpoints">${item.a.split(":")[0]} ↔ ${item.b.split(":")[0]}</div>`;
+  if(type==="led") field+=`<details id="why" ${explain?"open":""}>
+    <summary>왜 이 밝기일까?</summary>
+    <p>LED 전류를 정격 20 mA와 비교해 밝기를 표시합니다. 전류가 절반이면 50%입니다. 실제 눈에 보이는 밝기와는 차이가 있습니다.</p>
+    <p>직렬 저항을 높이면 전류가 줄어듭니다. 기본 예제에서 330 Ω을 1 kΩ으로 바꾼 뒤 실행 취소로 복원해 보세요.</p>
+    ${related.map(p=>`<button data-related="${p.id}">${p.id} · ${catalog[p.type].name} 보기</button>`).join("")}
+    </details>`;
   return `<div class="identity"><div>${def?glyph(type):icon("wire")}</div>
     <b>${def?.name??"배선"}</b><span>${id}</span></div>
     ${field}<p class="explain">${info}</p>`;
@@ -70,7 +85,7 @@ export function fields(item,position) {
 export function metrics(item,frame,nets,running,problem,mode="실시간",position) {
   if(!item) return "";
   const {id,type}=item, m=frame && type==="repeat"?partAt(frame,bankPath(item,position)):frame?.parts[id];
-  const unipolar = !type || ["ground","junction","probe"].includes(type);
+  const unipolar = !type || ["ground","junction","probe","buzzer","meter"].includes(type);
   const v=potential(frame,nets,item.a||id+":0");
   const rows = [];
   if(type==="chip") {
@@ -83,6 +98,7 @@ export function metrics(item,frame,nets,running,problem,mode="실시간",positio
     rows.push(["위치",position],["출력 전압",format(m?.volts,"V")],["논리 출력",m?.drive??"—"]);
   } else if (unipolar) {
     rows.push(["전압",format(v,"V")]);
+    if(type==="buzzer") rows.push(["부저 신호",frame?toneLabel(levelOf(v)):"—"]);
     if(type==="probe") rows.push(["논리값",frame?levelOf(v):"—"]);
   } else {
     rows.push([["not","and","xor","or"].includes(type)?"출력 전압":"전압", format(m?.volts,"V")],["전류",format(m?.amps,"A")]);
@@ -90,6 +106,7 @@ export function metrics(item,frame,nets,running,problem,mode="실시간",positio
       rows.push(["입력",m?.inputs.map(i=>i.level).join(" · ")??"—"],["논리 출력",m?.drive??"—"]);
     } else rows.push(["전력",format(m?.watts,"W")]);
   }
+  if(type==="led") rows.push(["상대 밝기",brightness(m)]);
   if(m?.inputs?.some(i=>i.level==="X")) rows.push(["X 판정","입력 전압이 미정이거나 1.5~3.5 V 사이입니다."]);
   const warn = problem || (m?.overRating?"LED 정격 전류 20 mA를 초과했습니다. 저항값을 높여 보세요.":"");
   return `<div class="measure-head">${icon("pulse",19)}<h3>측정값</h3>${frame?`<small><em></em>${mode}</small>`:""}</div>

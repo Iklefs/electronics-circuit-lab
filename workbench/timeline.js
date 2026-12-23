@@ -49,7 +49,7 @@ export class Timeline {
     const events=this.inputs.map(({id,bit,type},order)=>{
       const at=this.trace.end+order+1;
       this.trace.bits.get(id).append(at,{bit});
-      return {id,order,atNs:String(at),value:type==="switch"?bit:bit?"5 V":"0 V"};
+      return {id,order,atNs:String(at),value:type==="input"?(bit?"5 V":"0 V"):bit};
     });
     this.inputs=[];
     this.lastInput=this.trace.end+events.length;

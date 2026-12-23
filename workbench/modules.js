@@ -3,7 +3,7 @@ import {catalog} from "./catalog.js";
 // Chips are a view over physical parts. The solver, traces and saved wires
 // always address the original terminals, including inside nested chips.
 export const owner=pin=>pin.split(":")[0];
-export const faceTypes=["input","switch","led","probe"];
+export const faceTypes=["input","switch","led","probe","button","dial","light","buzzer","meter"];
 export const roles=["입력","출력","양방향","전원","접지"];
 const gates=new Set(["and","or","not","xor","repeat"]);
 const objects=doc=>doc.groups?[...doc.parts,...doc.groups]:doc.parts;

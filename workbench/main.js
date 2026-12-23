@@ -1,5 +1,6 @@
 import {allocator,project,physical,packageParts,unpack,insert,extract,removeParts,moveParts,rotateParts,center,parentOf,owner} from "./modules.js";
-import {bulkFields,bulkPatch,packageDialog,faceDialog,updateFace,showShelf,keepChip,openPlacement,titleOf} from "./editor-ui.js";
+import {bulkFields,bulkPatch,packageDialog,faceDialog,showShelf,keepChip,openPlacement,titleOf} from "./editor-ui.js";
+import {personalView,updateFace,momentary,soundOutput} from "./controls.js";
 import {commandKeys} from "./commands.js";
 import {historyEntry,historyDocument} from "./history.js";
 import {bankSettings,rowIndex,bankPath} from "./bank.js";
@@ -26,12 +27,26 @@ let frame, nets=new Map(), endpoints, problem="",faults=new Set(),rev=0;
 let past=[], future=[], pointer, space=false, messageTimer;
 let camera={x:0,y:0,k:1}, autoFit=true;
 let workspace,unsaved=false,saveQueue=Promise.resolve(),pendingSaves=0;
-let position="1";
+let position="1",watch=null,buzzers=[],partIndex;
+const personal=personalView(notice);
+const sound=soundOutput(notice);
+const contacts=momentary((id,bit)=>{
+  if(bit && timed && (clock.reviewing || clock.playing && clock.replay || clock.stopped)) {
+    notice("기록 끝으로 이동하거나 재시작한 뒤 버튼을 누르세요.");
+    return false;
+  }
+  if(!bit && timed && (clock.stopped || clock.reviewing || clock.playing && clock.replay)) return true;
+  if(timed && clock.trace && !problem) {
+    clock.input({type:"button",id,bit});
+  } else simulate();
+  renderBoard();readings();
+  return true;
+});
 let scope=null,trail=[],sheet,multi=new Set(),clipboard,spacing;
 const currentSheet=()=>sheet??=project(doc,scope);
-const invalidate=()=>{geometry=null;sheet=null;};
+const invalidate=()=>{geometry=null;sheet=null;partIndex=null;};
 const viewState=()=>({selected:selected??null,multi:[...multi],scope,camera:{...camera},autoFit,position});
-const localView=()=>({...viewState(),trail:trail.slice()});
+const localView=()=>({...viewState(),watch,trail:trail.slice()});
 // Wire, port and membership data are immutable between edits.
 const snapshot=()=>({
   doc:{...doc,parts:doc.parts.map(p=>({...p})),wires:doc.wires.slice(),
@@ -110,7 +125,9 @@ function saveLocal() {
   });
 }
 function setProject(next,state) {
+  contacts.clear();
   doc=next;spacing=null;
+  watch=next.parts.some(p=>p.id===state?.watch)?state.watch:null;
   trail=Array.isArray(state?.trail)?state.trail.filter(validView):[];
   restoreView(state);
 }
@@ -120,7 +137,7 @@ function restoreView(state) {
   const {parts}=currentSheet();
   selected=state?state.selected:(
     parts.find(p=>p.type==="capacitor")??parts.find(p=>p.type==="pulse")??
-    parts.find(p=>p.type==="chip"||p.type==="repeat")??parts.find(p=>p.id==="R1")??parts[0])?.id;
+    parts.find(p=>p.type==="button")??parts.find(p=>p.type==="chip"||p.type==="repeat")??parts.find(p=>p.id==="R1")??parts[0])?.id;
   if(!selection()) selected=null;
   multi=new Set();
   if(Array.isArray(state?.multi) && state.multi.length) {
@@ -169,6 +186,7 @@ const clock=new Timeline((ns,events)=>runner.advance(ns,events),()=>{
 });
 const updateScope=setupScope(clock);
 function atCursor(part) {
+  if(part?.type==="button") part={...part,bit:contacts.held.has(part.id)};
   const bits=timed && clock.trace?.bits.get(part?.id);
   return bits && (clock.stopped || clock.reviewing || clock.replay && clock.playing)
     ? {...part,...bits.at(clock.cursor)}:part;
@@ -208,8 +226,15 @@ function renderBoard() {
 }
 function readings() {
   const active=timed?clock.playing || clock.pending:running;
-  updateFace(doc,frame,nets,atCursor);
+  sound(buzzers,timed && (clock.stopped || clock.reviewing && !clock.playing)?null:frame,nets);
+  if(doc.face?.length || watch) partIndex??=new Map(doc.parts.map(p=>[p.id,p]));
+  updateFace(doc.face??[],partIndex,frame,nets,atCursor,watch);
   const item=atCursor(selection());
+  const hold=$("#fields [data-hold]");
+  if(hold && item?.type==="button") {
+    hold.setAttribute("aria-pressed",item.bit);
+    hold.textContent=item.id+(item.bit?" · 눌림":" · 누르기");
+  }
   // A pointer may have selected another bank between animation frames.
   if(item?.type==="repeat" && BigInt(position)>BigInt(item.count)) position="1";
   if(timed) {
@@ -250,6 +275,11 @@ function readings() {
   run.setAttribute("aria-label",label);
   run.setAttribute("aria-pressed",String(active));
 }
+function relatedResistors(led) {
+  const ends=[nets.get(led.id+":0"),nets.get(led.id+":1")].filter(n=>n && n!==nets.get("reference"));
+  return doc.parts.filter(p=>(p.type==="resistor" || p.setting!==undefined) &&
+    (ends.includes(nets.get(p.id+":0")) || ends.includes(nets.get(p.id+":1"))));
+}
 function paint() {
   const item=selection();
   $("#title").textContent=doc.name;
@@ -260,7 +290,13 @@ function paint() {
   } else position="1";
   for(const chip of doc.groups??[]) chip.ports.forEach(({pin},i)=>nets.set(chip.id+":"+i,nets.get(pin)));
   const chosen=multi.size?currentSheet().parts.filter(p=>multi.has(p.id)):[];
-  $("#fields").innerHTML=multi.size?bulkFields(chosen):fields(item,position);
+  personal.apply(!!doc.face?.length);
+  const adjacent=item?.type==="led"?relatedResistors(item):[];
+  $("#fields").innerHTML=multi.size?bulkFields(chosen):fields(item,position,adjacent,personal.explain);
+  const why=$("#why");
+  if(why) why.ontoggle=()=>{if(why.isConnected && why.open!==personal.explain) personal.rememberExplanation(why.open);};
+  if(!multi.size && item?.type && !["chip","repeat","ground","junction"].includes(item.type))
+    $("#fields").insertAdjacentHTML("beforeend",`<button class="pin-reading" data-cmd="pin">${watch===item.id?"측정 고정 해제":"측정값 고정"}</button>`);
   if(item?.type && !scope) $("#fields").insertAdjacentHTML("beforeend",`<div class="edit-actions">
     <button data-cmd="package">${icon("chip",16)}칩으로 묶기</button>
     <button data-cmd="copy">복사</button><button data-cmd="cut">잘라내기</button>
@@ -308,7 +344,7 @@ const failures={
 };
 const runner=createRunner(Solver,(result,error,compact)=>{
   frame=result;
-  if(timed && result) clock.ready(result,doc.parts,compact);
+  if(timed && result) clock.ready(result,doc.parts.map(p=>p.type==="button"?{...p,bit:contacts.held.has(p.id)}:p),compact);
   if(error) {
     if(timed) clock.halt();
     const ids=new Set([error.part,...(error.parts??[])]);
@@ -328,12 +364,14 @@ const runner=createRunner(Solver,(result,error,compact)=>{
 function simulate() {
   frame=null;problem="";faults.clear();notice();
   clock.reset();
+  buzzers=doc.parts.filter(p=>p.type==="buzzer");
+  if(watch && !doc.parts.some(p=>p.id===watch)) watch=null;
   timed=doc.parts.some(p=>p.type==="capacitor"||p.type==="pulse");
   $("#timeline").hidden=!timed;
   if ((!timed && !running) || !doc.parts.length) {
     runner.stop();nets=new Map();return;
   }
-  const {model,nets:map}=netlist(doc,String(++rev));
+  const {model,nets:map}=netlist(doc,String(++rev),contacts.held);
   nets=map;
   runner.run(model);
 }
@@ -556,10 +594,12 @@ function modal(title,html,action) {
   dialog.showModal();
 }
 function loadCircuit(next,layout) {
+  personal.reset();
   mode="select";main.dataset.panel="";
   change(()=>setProject(next,layout));
 }
 function locate(item) {
+  if(document.body.dataset.view==="work") personal.show("both",true);
   let target=parentOf(doc,item.type?item.id:owner(item.a));
   if(!item.type) {
     const parents=new Set();
@@ -618,9 +658,14 @@ function command(cmd) {
     case "unpack":
       if(p?.type==="chip" && !multi.size) change(()=>{select(unpack(doc,p.id));mode="select";},false);
       break;
+    case "preferences":return personal.configure(modal,!!doc.face?.length);
+    case "pin":
+      watch=watch===p.id?null:p.id;
+      paint();return;
     case "face":
       return faceDialog(modal,doc,list=>change(()=>{
-        if(list.length) doc.face=list;else delete doc.face;
+        if(list.length) {doc.face=list;personal.show("both",true);}
+        else delete doc.face;
       },false));
     case "keep-chip":
       if(p?.type==="chip" && !multi.size) {
@@ -662,7 +707,7 @@ function command(cmd) {
     }
     case "open":$("#file").click();break;
     case "locate":return searchProject();
-    case "mixed":case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "light":case "mixed":case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
     case "close":dialog.close("cancel");break;
     case "help":modal("사용법과 단축키",shortcuts(keys.label));break;
     case "rename":
@@ -680,7 +725,7 @@ function command(cmd) {
       }
       break;
     case "step":clock.step(Math.round(parseFloat($("#increment").value)*1e6));break;
-    case "stop-time":runner.stop();clock.stop();break;
+    case "stop-time":contacts.clear();runner.stop();clock.stop();break;
     case "reset-time":simulate();paint();break;
     case "replay":clock.play(true);break;
     case "scope":
@@ -776,10 +821,38 @@ document.addEventListener("click",e=>{
     const part=doc.parts.find(p=>p.id===b.dataset.control);
     setBit(part,!part.bit);
   }
+  if(b.dataset.related) {
+    locate(doc.parts.find(p=>p.id===b.dataset.related));
+    main.classList.remove("hide-properties","collapse-inspector");
+    if(mobile.matches && !bottomInspector.matches) main.dataset.panel="properties";
+    $("#properties").scrollTop=0;
+    $("#fields input")?.focus({preventScroll:true});
+  }
   if(b.dataset.find) locate(doc.parts.find(p=>p.id===b.dataset.find));
   if(b.dataset.position) choosePosition(b.dataset.position);
   if(b.dataset.preset) change(()=>{selection().value=b.dataset.preset;});
   if(b.dataset.bit!==undefined) setBit(selection(),b.dataset.bit==="1");
+});
+$("#view-mode").onchange=e=>personal.show(e.target.value,!!doc.face?.length);
+$("#watch").onclick=()=>locate(doc.parts.find(p=>p.id===watch));
+$("#unpin").onclick=()=>{watch=null;paint();};
+document.addEventListener("input",e=>{
+  if(e.target.dataset.adjust) {
+    const label=e.target.parentElement;
+    label.style.setProperty("--setting",e.target.value);
+    label.querySelector("output").textContent=e.target.value+"%";
+  }
+});
+document.addEventListener("change",e=>{
+  const id=e.target.dataset.adjust;
+  if(!id) return;
+  const part=doc.parts.find(p=>p.id===id);
+  const value=Number(e.target.value);
+  if(part.setting===value) return;
+  const focused=document.activeElement===e.target;
+  const area=e.target.closest("#front")?"#front":"#fields";
+  change(()=>{part.setting=value;});
+  if(focused) $(area+` [data-adjust="${id}"]`)?.focus({preventScroll:true});
 });
 $("#run").onclick=()=>command("run");
 $("#search").oninput=e=>{$("#catalog").innerHTML=library(e.target.value);refreshShelf();};
@@ -816,6 +889,7 @@ function beginTouch(e) {
     return false;
   }
   if(touches.size===2) {
+    if(pointer) contacts.release(pointer.id);
     // A second finger can arrive after a component drag or a wire preview began.
     if(pointer?.before) {doc=pointer.before.doc;invalidate();}
     pointer=null;
@@ -936,6 +1010,10 @@ board.onpointerdown=e=>{
     begin(e,"part");
     if(selected!==part) position="1";
     if(!multi.has(part)) select([part]);
+    if(selection()?.type==="button" && !multi.size) {
+      if(e.pointerType!=="touch") board.setPointerCapture(e.pointerId);
+      contacts.press(e.pointerId,part);
+    }
     pointer.hit=part;
     pointer.ids=ids();
     pointer.dx=pointer.dy=0;
@@ -973,6 +1051,7 @@ window.addEventListener("pointermove",e=>{
     box.removeAttribute("hidden");
     for(const [key,v] of Object.entries(d.box)) box.setAttribute(key,v);
   } else if(d.action==="part") {
+    contacts.release(d.id);
     d.before??=snapshot();
     const x=grid(dx/camera.k),y=grid(dy/camera.k);
     moveParts(doc,d.ids,x-d.dx,y-d.dy);
@@ -1027,8 +1106,9 @@ board.addEventListener("wheel",e=>{
   zoom(camera.k*Math.exp(-e.deltaY*.0015),e);
 },{passive:false});
 window.addEventListener("keydown",e=>{
-  if(e.isComposing || dialog.open) return;
+  if(e.defaultPrevented || e.isComposing || dialog.open) return;
   if(e.key==="Escape") {
+    contacts.releaseAll();
     if(e.target.matches("#property input")) {e.target.value=selection()[e.target.id];paint();}
     if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");refreshShelf();}
     menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
@@ -1049,6 +1129,7 @@ window.addEventListener("keydown",e=>{
     return;
   }
   if(pointer || touches.size) return;
+  if(document.body.dataset.view==="work" && !((e.ctrlKey||e.metaKey) && ["s","o","z","y"].includes(k))) return;
   if(e.ctrlKey||e.metaKey) {
     const c={a:"all",c:"copy",x:"cut",v:"paste",z:e.shiftKey?"redo":"undo",y:"redo",s:"save",o:"open"}[k];
     if(c){e.preventDefault();command(c);}

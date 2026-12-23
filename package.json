@@ -20,7 +20,8 @@
     "test:scale": "npm run build:portable && node scripts/test-scale.cjs",
     "bench:scale": "npm run build:portable && node scripts/test-scale.cjs --bench",
     "bench:mixed": "node simulation/mixed-bench.mjs",
-    "test:editing": "npm run build:portable && node scripts/test-editing.cjs"
+    "test:editing": "npm run build:portable && node scripts/test-editing.cjs",
+    "test:controls": "npm run build:portable && node scripts/test-controls.cjs && node scripts/test-zoom.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1",

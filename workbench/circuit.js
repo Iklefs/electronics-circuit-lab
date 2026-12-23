@@ -1,13 +1,14 @@
 import {restoreModules} from "./modules.js";
 import {bankSettings,bankChips} from "./bank.js";
 import { quantity } from "../simulation/model.js";
-import {catalog} from "./catalog.js";
+import {catalog,resistance} from "./catalog.js";
 export {catalog};
 
 export const grid = n => Math.round(n / 16) * 16;
 export function make(type,id,x,y,settings={}) {
   const {rotation=0,value,bit} = catalog[type];
   return {type,id,x:grid(x),y:grid(y),rotation,
+    ...(catalog[type].setting!==undefined && {setting:catalog[type].setting}),
     ...(type==="repeat" && {count:"2",model:"not",overrides:[]}),
     ...(value !== undefined && {value}), ...(bit !== undefined && {bit}), ...catalog[type].voltages, ...settings};
 }
@@ -59,6 +60,18 @@ export const examples = {
     make("dc","V1",-208,0), make("resistor","R1",0,-144),
     make("led","D1",208,0), make("switch","SW1",0,144,{bit:true}), make("ground","GND1",-208,144),
   ],[["V1:0","R1:0"],["R1:1","D1:0"],["D1:1","SW1:1"],["SW1:0","GND1:0"],["GND1:0","V1:1"]]),
+  light: () => ({
+    ...circuit("빛과 소리 실험",[
+      make("dc","V1",-352,32),make("button","PB1",-208,-144),
+      make("dial","RV1",16,-144),make("light","LDR1",224,-144),
+      make("led","D1",320,32),make("meter","VM1",480,-32),
+      make("buzzer","BZ1",80,32),make("resistor","R1",-96,32,{value:"10 k",rotation:1}),
+      make("ground","GND1",-96,176),
+    ],[["V1:0","PB1:0"],["PB1:1","RV1:0"],["RV1:1","LDR1:0"],["LDR1:1","D1:0"],
+      ["D1:0","VM1:0"],["PB1:1","R1:0"],["R1:0","BZ1:0"],["R1:1","GND1:0"],
+      ["V1:1","GND1:0"],["D1:1","GND1:0"]]),
+    face:["PB1","RV1","LDR1","D1","VM1","BZ1"],
+  }),
   logic: () => circuit("논리 게이트 실험", [
     make("input","IN1",-208,-80,{bit:true}),make("input","IN2",-208,80),
     make("and","U1",0,0),make("probe","OUT1",208,0),
@@ -105,6 +118,10 @@ export function restore(data) {
     const part=make(p.type,p.id,p.x,p.y,{rotation:p.rotation});
     const def=catalog[p.type];
     if(p.type==="repeat") Object.assign(part,bankSettings(p));
+    if (def.setting!==undefined) {
+      if(!Number.isInteger(p.setting) || p.setting<0 || p.setting>100) throw Error("setting");
+      part.setting=p.setting;
+    }
     if (def.unit) part.value=checkedValue(p.value,def.unit);
     for(const key of Object.keys(def.voltages??{})) {
       if(Object.hasOwn(p,key)) part[key]=checkedValue(p[key],"V");
@@ -128,7 +145,7 @@ export function restore(data) {
 }
 
 // Only explicit terminal-to-terminal connections conduct. Layout is independent.
-export function netlist(doc, revision) {
+export function netlist(doc, revision, held=new Set()) {
   const parent=new Map();
   function root(key) {
     while (parent.has(key)) {
@@ -156,6 +173,9 @@ export function netlist(doc, revision) {
     const nodes=catalog[type].pins.map((_,i)=>nets.get(id+":"+i));
     const [p,n]=nodes;
     switch (type) {
+      case "button": parts.push({id,type:"switch",p,n,closed:held.has(id)}); break;
+      case "dial": case "light": parts.push({id,type:"resistor",p,n,value:resistance(part)+" Ω"}); break;
+      case "meter": case "buzzer": break; // Ideal, ground-referenced observers.
       case "dc": case "resistor": parts.push({id,type,p,n,value:value+catalog[type].unit}); break;
       case "capacitor": parts.push({id,type,p,n,value:value+"F",initial:part.initial+"V"}); break;
       case "pulse": parts.push({id,type,p,n,frequency:value+"Hz",high:part.high+"V",low:part.low+"V"}); break;

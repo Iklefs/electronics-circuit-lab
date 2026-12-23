@@ -39,6 +39,14 @@ export function symbol(type, on=false, level="X") {
     case "capacitor":return path("M-64 0H-8M-8 -29V29M8 -29V29M8 0H64M-30 -17H-16M-23 -24V-10");
     case "pulse":return path("M-64 0H-32M32 0H64")+'<circle r="32" fill="white"/>'+path("M-21 11H-12V-11H8V11H21M-48 -20V-8M-54 -14H-42");
     case "resistor":return path("M-64 0H-40L-32 -16 -16 16 0 -16 16 16 32 -16 40 0H64");
+    case "dial":return symbol("resistor")+path("M-28 30L26 -30H12M26 -30V-16");
+    case "light":return symbol("resistor")+path("M-32 -34L-18 -20V-31M-18 -20H-29M-8 -34L6 -20V-31M6 -20H-5");
+    case "button":return path("M-64 0H-23M23 0H64")+dot(-23,0,5)+dot(23,0,5)+
+      path(on?"M-28 0H28M0 0V-16M-16 -16H16":"M-28 -12H28M0 -12V-28M-16 -28H16");
+    case "buzzer":return path("M-48 0H-22V-12H-10L8 -28V28L-10 12H-22V0")+
+      path(level==="1"?"M17 -12Q31 0 17 12M26 -22Q50 0 26 22":"M19 -8L35 8M35 -8L19 8");
+    case "meter":return path("M-64 0H-44")+box(-44,-24,94,48)+
+      '<text class="digits" y="5" x="3" text-anchor="middle" stroke="none" fill="currentColor">'+level+'</text>';
     case "switch":return path("M-64 0H-25M25 0H64")+dot(-25,0,5)+dot(25,0,5)+path(on?"M-25 0H25":"M-25 0 21 -22");
     case "led":return path("M-64 0H-19M19 0H64M19 -23V23")+
       '<path d="M-19 -23 19 0 -19 23Z" fill="'+(on?"#19d399":"white")+'"/>'+

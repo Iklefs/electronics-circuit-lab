@@ -19,6 +19,7 @@
     <div id="menu" hidden>
       <button data-cmd="locate"><i data-icon="search"></i>회로에서 찾기</button>
       <button data-cmd="commands"><i data-icon="keyboard"></i>명령 찾기 · ?</button>
+      <button data-cmd="preferences"><i data-icon="sliders"></i>개인 화면 설정</button>
       <button data-cmd="face"><i data-icon="sliders"></i>외장 구성</button>
       <button data-cmd="rename"><i data-icon="edit"></i>이름 변경</button>
       <button data-cmd="blank"><i data-icon="new"></i>새 회로</button>
@@ -26,6 +27,7 @@
       <button data-cmd="previous" id="previous" hidden><i data-icon="undo"></i><span>이전 저장본 열기<small></small><time></time></span></button>
       <hr><small>예제 열기</small>
       <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>
+      <button data-cmd="light"><i data-icon="bulb"></i>빛과 소리 실험</button>
       <button data-cmd="rc"><i data-icon="pulse"></i>RC 충전</button>
       <button data-cmd="pulse"><i data-icon="pulse"></i>펄스 전원 실험</button>
       <button data-cmd="repeat"><i data-icon="chip"></i>반복 모듈 실험</button>
@@ -40,6 +42,15 @@
     <span class="divider"></span>
     <button class="lab-button" data-kind="primary" id="run"></button>
   </header>
+  <div id="views" hidden>
+    <select id="view-mode" aria-label="현재 화면">
+      <option value="both">함께 보기</option><option value="work">작품 보기</option><option value="circuit">회로 보기</option>
+    </select>
+    <button data-cmd="face">외장 편집</button>
+    <button id="sound" aria-pressed="false" hidden>소리 켜기</button>
+    <button id="watch" hidden></button>
+    <button id="unpin" title="측정 고정 해제" hidden>해제</button>
+  </div>
   <section id="front" aria-label="회로 외장" hidden></section>
   <div id="recovery" role="alert" hidden>
     <span></span>
