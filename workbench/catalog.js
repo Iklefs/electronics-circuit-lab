@@ -1,3 +1,4 @@
+import {storageCatalog} from "./sequential.js";
 const two = [[-64, 0], [64, 0]];
 const logic = [[-64, -16], [-64, 16], [64, 0]];
 const single = [[0, 0]];
@@ -22,6 +23,7 @@ export const catalog = {
   light:    { name:"조도 센서", ref:"LDR", pins:two, setting:100, field:"주변 밝기", search:"빛 광원 가리기" },
   buzzer:   { name:"부저", ref:"BZ", pins:[[-48,0]], search:"소리 듣기" },
   meter:    { name:"숫자 표시", ref:"VM", pins:[[-64,0]], search:"전압계 전압 측정" },
+  ...storageCatalog,
   xor:      { name:"XOR", ref:"U", pins:logic },
 };
 

@@ -394,6 +394,8 @@ dialog:has(#locate) {width:min(90%,420px)}
 /* Selection, package navigation and front-panel controls */
 #marquee {fill:#2563eb18;stroke:var(--blue);stroke-dasharray:6 4;vector-effect:non-scaling-stroke;pointer-events:none}
 #board[data-tool=multi] :is(.part,.terminal,.wire) {cursor:crosshair}
+#board .port-name {font:600 14px var(--lab-mono);fill:var(--blue);stroke:white;stroke-width:4px;
+  paint-order:stroke;pointer-events:none}
 #board .chip-label {font:600 13px var(--lab-mono);stroke:none;fill:currentColor}
 #context-bar {bottom:20px;left:16px;max-width:calc(100% - 235px);gap:6px;font-size:13px}
 #context-bar span {padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -514,4 +516,41 @@ body[data-view=work] :is(#hint,#wiring-guide) {display:none}
 }
 @media (prefers-reduced-motion:reduce) {
   .circuit-lab * {transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
+
+/* Reusable storage devices and the experiment notebook */
+.storage-fields label {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.storage-fields select {border:1px solid var(--line);border-radius:8px;background:white;color:inherit;
+  font:14px var(--lab-mono);padding:4px 10px;min-height:42px;max-width:100%}
+.storage-fields summary {color:var(--blue);font-weight:600;min-height:44px;line-height:44px}
+#front button.compact-led {padding:6px 10px;min-width:48px}
+#front .compact-led.lit::before {display:none}
+#front:has(.compact-led) {gap:5px}
+#front:has(.compact-led) button {min-height:44px;padding-inline:6px;font-size:13px}
+#front:has(.compact-led) button.compact-led {min-width:44px;padding-inline:5px}
+body[data-view=work] #front .compact-led {flex:1 1 70px}
+body[data-view=work] #front:has(.compact-led) button {min-height:84px}
+.time-controls:has([data-cmd=cycle]:not([hidden])) {flex-wrap:wrap}
+dialog:has(#notebook) {width:min(94vw,760px);max-width:96vw;max-height:92dvh;overflow:auto}
+dialog:has(#notebook) .heading {position:sticky;top:0;background:white;z-index:1}
+#notebook {line-height:1.55;overflow-wrap:anywhere}
+#notebook button {font:inherit;font-weight:600;color:#274563;border:1px solid #c9d6e5;
+  min-height:44px;background:white;padding:6px 12px;border-radius:9px;max-width:100%}
+#notebook button:hover {background:var(--lab-selection);color:var(--blue);border-color:var(--blue)}
+#notebook button:disabled {opacity:.5}
+.export-controls {display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}
+#notebook #lab-capture {background:var(--blue);color:white;border-color:var(--blue)}
+#notebook details {background:var(--pale);padding:14px;border-radius:12px;margin:14px 0}
+#notebook summary {font-weight:700;color:var(--blue)}
+#notebook p {margin:6px 0;white-space:pre-wrap}
+#notebook textarea {width:100%;display:block;resize:vertical;min-height:56px;border:1px solid #acbbd0;
+  border-radius:8px;padding:8px;font:inherit;margin-top:4px}
+#notebook h3 {margin:16px 0 8px}
+#notebook .conversion {color:#82440d}
+.connections {font:14px/1.55 var(--lab-mono);white-space:pre;overflow:auto}
+#lab-items section {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+#lab-items section div {flex:1 1 250px;min-width:0}
+#lab-items [role=status] {color:#00634c;font-weight:600}
+@media(max-width:620px) {
+  dialog:has(#notebook) {padding:0 12px 16px}
 }

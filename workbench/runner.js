@@ -38,13 +38,13 @@ export function createRunner(Solver,deliver,receive,complete) {
     };
     return task;
   }
-  function run(document) {
+  function run(document,compact=true) {
     if(pending!==null) stop();
     try {
       worker??=start();
       revision=document.revision;
       pending="load";
-      worker.postMessage({type:"load",document,compact:true});
+      worker.postMessage({type:"load",document,compact});
     } catch {fail();}
   }
   function advance(ns,events) {

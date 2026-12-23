@@ -24,10 +24,15 @@ export function brightness(reading) {
   return reading?.relativeLight==null?"—":Math.round(Number(reading.relativeLight)*100)+"%";
 }
 function labels(p,lit,reading,level) {
-  const {type,id}=p, def=catalog[type];
+  const {type}=p, def=catalog[type];
+  const id=p.caption && !def.leads?p.id+" · "+p.caption:p.id;
   if(type==="chip") {
     const dy=rotationHeight(p)+15;
     return text(0,-dy,id,"ref")+text(0,dy+8,p.name,"sub");
+  }
+  if(def.leads) {
+    const offset=p.rotation%2?112:deviceHeight(def)+19;
+    return text(0,-offset,id,"ref")+text(0,offset+4,p.caption??def.name,"sub");
   }
   if (type==="repeat") {
     const count=p.count.length<=9?p.count:/^10+$/.test(p.count)?"10^"+(p.count.length-1):p.count.slice(0,7)+"…";
@@ -35,7 +40,7 @@ function labels(p,lit,reading,level) {
   }
   if (type==="junction") return text(0,-20,id,"ref");
   if (type==="ground") return text(0,64,"GND","sub");
-  const value=type==="led"?(reading?.overRating?"⚠ 정격 초과":"LED "+brightness(reading)):
+  const value=type==="clock"?mono(p,def):type==="led"?(reading?.overRating?"⚠ 정격 초과":"LED "+brightness(reading)):
     type==="button"?(p.bit?"눌림":"누르기"):type==="buzzer"?toneLabel(level):
     p.setting!==undefined?p.setting+"%":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
   if (p.rotation%2) {
@@ -60,19 +65,30 @@ function chipSymbol(p) {
     }).join("");
 }
 export const toneLabel=level=>level==="1"?"울림":level==="0"?"꺼짐":"X";
+const deviceHeight=def=>def.output*16+6;
+function storageSymbol(def,reading) {
+  const h=deviceHeight(def);
+  const body=`<rect x="-74" y="${-h}" width="148" height="${h*2}" rx="9" fill="white"/>`;
+  return body+def.pins.map(([x,y],i)=>{
+    const side=Math.sign(x);
+    return `<path d="M${x} ${y}H${74*side}"/>`+
+      text(64*side,y+5,def.leads[i],"chip-label",side===1?"end":"start");
+  }).join("")+text(0,5,reading?.value??"—","chip-label");
+}
 function body(p,selected,reading,v) {
   const {type,id,x,y,rotation}=p;
   const on=type==="led" && Number(reading?.amps)>0;
   const level=type==="meter"?format(v,"V"):type==="input" ? String(+p.bit) : levelOf(v);
   const small=type==="junction", ground=type==="ground";
-  const h=type==="chip"?chipHeight(p)+5:small?22:type==="resistor"||type==="switch"?32:46, w=type==="chip"?82:small?22:ground?34:76;
+  const def=catalog[type];
+  const h=def?.leads?deviceHeight(def)+4:type==="chip"?chipHeight(p)+5:small?22:type==="resistor"||type==="switch"?32:46, w=type==="chip" || def?.leads?82:small?22:ground?34:76;
   const button=p.bit!==undefined;
-  return `<g data-part="${id}" ${type==="button"?`data-hold="${id}" aria-pressed="${p.bit}"`:""} class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}" tabindex="0">
+  return `<g data-part="${id}" ${type==="button"?`data-hold="${id}" aria-pressed="${p.bit}"`:""} class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}${p.caption?" "+esc(p.caption):""}" tabindex="0">
     <g transform="rotate(${rotation*90})">
       <rect class="hit" x="${-w}" y="${ground?-10:-h}" width="${w*2}" height="${ground?64:h*2}" rx="9"/>
       ${on?`<circle r="70" fill="url(#halo)" opacity="${Math.min(1,.28+Number(reading.relativeLight)*1.65)}"/>`:""}
       <g class="symbol" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.4">
-        ${type==="chip"?chipSymbol(p):symbol(type,p.bit||on,level)}
+        ${type==="chip"?chipSymbol(p):def.leads?storageSymbol(def,reading):symbol(type,p.bit||on,level)}
       </g>
     </g>
     ${labels(p,on,reading,level)}
@@ -109,8 +125,14 @@ function drawLinks(scene,selected,start,multi) {
     const d=pathOf(points);
     return `<g class="wire ${w.id===selected?"selected":a && b?"internal":""}" data-wire="${w.id}" role="button" tabindex="0" aria-label="배선 ${w.id}"><path d="${d}" class="wire-hit"/><path d="${d}" class="line"/></g>`;
   }).join("");
-  const terminals=visible.flatMap(entry=>entry.terminals).map(t=>`<g transform="translate(${t.x} ${t.y})" class="terminal ${boundary.has(t.key)?"boundary":linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}">
-    <circle r="14" fill="transparent"/><circle class="port" r="5"/>
-  </g>`).join("");
+  const terminals=visible.flatMap(entry=>entry.terminals.map((t,i)=>{
+    const lead=catalog[entry.part.type]?.leads?.[i];
+    const name=t.portName,side=t.dir||1;
+    const label=!name?"":t.vertical?text(0,side*23+4,name,"port-name"):
+      text(side*14,-6,name,"port-name",side>0?"start":"end");
+    return `<g transform="translate(${t.x} ${t.y})" class="terminal ${boundary.has(t.key)?"boundary":linked.has(t.key)?"linked":""} ${start===t.key?"start":""}" data-pin="${t.key}" tabindex="0" role="button" aria-label="${t.key.replace(":"," 단자 ")}${lead?" "+lead:""}${name?" "+esc(name):""}">
+    <circle r="14" fill="transparent"/><circle class="port" r="5"/>${label}
+    </g>`;
+  })).join("");
   return {terminals,wires,selected,start,multi};
 }

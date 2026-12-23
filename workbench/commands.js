@@ -11,6 +11,8 @@ const fixed={
   copy:["복사","Ctrl C"],cut:["잘라내기","Ctrl X"],paste:["붙여넣기","Ctrl V"],
   all:["전체 선택","Ctrl A"],locate:["회로에서 찾기","Ctrl F"],
   delete:["삭제","Delete"],save:["파일로 저장","Ctrl S"],open:["회로 열기","Ctrl O"],
+  cpu:["한 칸 더 · 4비트 CPU",""],divider:["전압 분배 회로",""],button:["A 버튼 입력부",""],
+  bell:["초인종 수리",""],export:["실험 기록 · 내보내기",""],
   preferences:["개인 화면 설정",""],light:["빛과 소리 실험",""],face:["외장 구성",""],back:["이전 화면","Alt ←"],"keep-chip":["내 칩에 저장",""],
   help:["사용법",""],"find-part":["부품함 검색","/"],
 };

@@ -1,6 +1,10 @@
 import {allocator,project,physical,packageParts,unpack,insert,extract,removeParts,moveParts,rotateParts,center,parentOf,owner} from "./modules.js";
 import {bulkFields,bulkPatch,packageDialog,faceDialog,showShelf,keepChip,openPlacement,titleOf} from "./editor-ui.js";
 import {personalView,updateFace,momentary,soundOutput} from "./controls.js";
+import {quantity} from "../simulation/model.js";
+import {storageTypes} from "./sequential.js";
+import {exportDialog} from "./export-ui.js";
+import {download} from "./export.js";
 import {commandKeys} from "./commands.js";
 import {historyEntry,historyDocument} from "./history.js";
 import {bankSettings,rowIndex,bankPath} from "./bank.js";
@@ -137,7 +141,7 @@ function restoreView(state) {
   const {parts}=currentSheet();
   selected=state?state.selected:(
     parts.find(p=>p.type==="capacitor")??parts.find(p=>p.type==="pulse")??
-    parts.find(p=>p.type==="button")??parts.find(p=>p.type==="chip"||p.type==="repeat")??parts.find(p=>p.id==="R1")??parts[0])?.id;
+    parts.find(p=>p.type==="clock")??parts.find(p=>p.type==="button")??parts.find(p=>p.type==="chip"||p.type==="repeat")??parts.find(p=>p.id==="R1")??parts[0])?.id;
   if(!selection()) selected=null;
   multi=new Set();
   if(Array.isArray(state?.multi) && state.multi.length) {
@@ -224,6 +228,20 @@ function renderBoard() {
   }
   $("#empty-board").hidden=doc.parts.length!==0;
 }
+function scopeProbe(item) {
+  if(storageTypes.includes(item?.type)) {
+    const def=catalog[item.type],index=$("#device-pin")?.value??def.output;
+    const id=item.id+":"+index;
+    return {id,a:id,label:item.id+" · "+def.leads[index]};
+  }
+  if(item?.type==="chip") {
+    const port=item.ports[$("#chip-signal")?.value]??item.ports[0];
+    return port && {id:item.id,label:item.id+" · "+port.name,a:port.pin};
+  }
+  if(item?.type==="repeat" && frame)
+    return {...item,id:resolvePath(frame,bankPath(item,position)),label:item.id+" · "+position};
+  return item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse"||p.type==="clock");
+}
 function readings() {
   const active=timed?clock.playing || clock.pending:running;
   sound(buzzers,timed && (clock.stopped || clock.reviewing && !clock.playing)?null:frame,nets);
@@ -238,15 +256,7 @@ function readings() {
   // A pointer may have selected another bank between animation frames.
   if(item?.type==="repeat" && BigInt(position)>BigInt(item.count)) position="1";
   if(timed) {
-    let probe=item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse");
-    if(item?.type==="chip") {
-      const port=item.ports[$("#chip-signal")?.value]??item.ports[0];
-      probe=port && {id:item.id,label:item.id+" · "+port.name,a:port.pin};
-    }
-    if(probe?.type==="repeat" && frame) {
-      probe={...probe,id:resolvePath(frame,bankPath(probe,position)),label:probe.id+" · "+position};
-    }
-    updateScope(probe,nets,problem);
+    updateScope(scopeProbe(item),nets,problem);
     if(item?.bit!==undefined) {
       for(const button of $("#fields").querySelectorAll("[data-bit]")) {
         button.classList.toggle("chosen",item.bit===(button.dataset.bit==="1"));
@@ -366,8 +376,13 @@ function simulate() {
   clock.reset();
   buzzers=doc.parts.filter(p=>p.type==="buzzer");
   if(watch && !doc.parts.some(p=>p.id===watch)) watch=null;
-  timed=doc.parts.some(p=>p.type==="capacitor"||p.type==="pulse");
+  timed=doc.parts.some(p=>p.type==="capacitor"||p.type==="pulse"||p.type==="clock");
   $("#timeline").hidden=!timed;
+  const source=doc.parts.find(p=>p.type==="clock");
+  for(const btn of document.querySelectorAll('[data-cmd="cycle"],[data-cmd="cycles"]')) {
+    btn.hidden=!source;
+    if(source) btn.title=source.id+" 주파수 기준";
+  }
   if ((!timed && !running) || !doc.parts.length) {
     runner.stop();nets=new Map();return;
   }
@@ -575,11 +590,7 @@ async function saveAs() {
   }
 }
 function save() {
-  const link=document.createElement("a");
-  link.download=doc.name+".json";
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  download(doc.name+".json",JSON.stringify(doc,null,2),"application/json");
   notice("회로 파일 다운로드를 시작했습니다.");
 }
 function modal(title,html,action) {
@@ -643,6 +654,11 @@ function searchProject() {
   }
   input.oninput=search;search();input.focus();
 }
+function experiments(file) {
+  exportDialog(modal,{doc,frame,nets,problem,item:timed?scopeProbe(selection()):selection(),held:contacts.held,
+    trace:timed?clock.trace:null,cursor:timed?clock.cursor:0,
+    busy:timed && (clock.pending || clock.playing)},Solver,file);
+}
 function command(cmd) {
   const p=selection();
   if(scope && ["package","duplicate","paste","cut","delete","unpack","wire"].includes(cmd)) return topologyNotice();
@@ -656,7 +672,19 @@ function command(cmd) {
     case "enter-chip":if(p?.type==="chip" && !multi.size) enterChip(p.id);break;
     case "back":return goBack();
     case "unpack":
-      if(p?.type==="chip" && !multi.size) change(()=>{select(unpack(doc,p.id));mode="select";},false);
+      if(p?.type==="chip" && !multi.size) {
+        change(()=>{select(unpack(doc,p.id));mode="select";},false);
+        if(autoFit) fit();
+      }
+      break;
+    case "cpu":
+      loadCircuit(examples.cpu());
+      notice("실행 후 A 또는 B를 누르세요. 일시정지 중에는 버튼을 누른 뒤 3주기를 진행하세요.");
+      break;
+    case "export":return experiments();
+    case "bell":
+      loadCircuit(examples.bell());
+      notice("버튼을 놓을 때 부저가 X입니다. R1의 두 단자를 확인하세요.");
       break;
     case "preferences":return personal.configure(modal,!!doc.face?.length);
     case "pin":
@@ -707,7 +735,7 @@ function command(cmd) {
     }
     case "open":$("#file").click();break;
     case "locate":return searchProject();
-    case "light":case "mixed":case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "button":case "divider":case "light":case "mixed":case "repeat":case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
     case "close":dialog.close("cancel");break;
     case "help":modal("사용법과 단축키",shortcuts(keys.label));break;
     case "rename":
@@ -724,6 +752,12 @@ function command(cmd) {
         else clock.play();
       }
       break;
+    case "cycle":case "cycles": {
+      const source=doc.parts.find(p=>p.type==="clock");
+      const delta=Math.round((cmd==="cycle"?1e9:3e9)/Number(quantity(source.value+"Hz","Hz")));
+      if(!Number.isSafeInteger(clock.cursor+delta) || delta<1) return notice("클록 주기를 확인하세요.");
+      clock.step(delta);break;
+    }
     case "step":clock.step(Math.round(parseFloat($("#increment").value)*1e6));break;
     case "stop-time":contacts.clear();runner.stop();clock.stop();break;
     case "reset-time":simulate();paint();break;
@@ -789,7 +823,23 @@ $("#fields").addEventListener("submit",e=>{
   editValue(e.target.querySelector("input:focus"));
 });
 $("#fields").addEventListener("change",e=>{
-  if(e.target.id==="chip-signal") return readings();
+  if(e.target.matches("#chip-signal,#device-pin")) return readings();
+  const part=selection(),field=e.target;
+  if(field.id==="caption") return change(()=>{
+    const label=field.value.trim();
+    if(label) part.caption=label;
+    else delete part.caption;
+  },false);
+  if(field.id==="gate-model") return change(()=>{part.type=field.value;});
+  if(field.id==="seed") return change(()=>{part.seed=Number(field.value);});
+  if(field.dataset.word!==undefined) {
+    const i=Number(field.dataset.word),scroll=$("#properties").scrollTop;
+    change(()=>{part.words=part.words.with(i,Number(field.value));});
+    $("#rom-table").open=true;
+    $("#properties").scrollTop=scroll;
+    $(`[data-word="${i}"]`).focus({preventScroll:true});
+    return;
+  }
   if(e.target.matches("#property input")) return editValue(e.target);
   const bank=selection(),model=e.target.value;
   if(e.target.id==="bank-default") change(()=>{bank.model=model;});
@@ -803,7 +853,11 @@ $("#fields").addEventListener("change",e=>{
 $("#file").onchange=async e=>{
   const file=e.target.files[0]; e.target.value="";
   if(!file) return;
-  try {loadCircuit(restore(JSON.parse(await file.text()))); notice("회로를 열었습니다.");}
+  try {
+    const data=JSON.parse(await file.text());
+    if(data.format==="lab-book/1") return experiments(data);
+    loadCircuit(restore(data));notice("회로를 열었습니다.");
+  }
   catch {notice("회로 파일을 읽을 수 없습니다. 현재 회로를 유지합니다.");}
 };
 function menu(open) {

@@ -12,6 +12,7 @@ export function layout(doc) {
   const symbols=doc.parts.map(part=>{
     const terminals=pins(part);
     for(const pin of terminals) {
+      if(doc.ports?.has(pin.key)) pin.portName=doc.ports.get(pin.key);
       endpoints.set(pin.key,pin);
       edges.set(pin.key,[]);
     }
@@ -51,8 +52,8 @@ export function layout(doc) {
         const size=chipHeight(p)+110;
         return p.x>=box.left-size && p.x<=box.right+size && p.y>=box.top-size && p.y<=box.bottom+size;
       }
-      const extent=120+(p.value?.length??0)*12;
-      return p.x>=box.left-extent && p.x<=box.right+extent && p.y>=box.top-96 && p.y<=box.bottom+96;
+      const extent=144+(p.value?.length??0)*12;
+      return p.x>=box.left-extent && p.x<=box.right+extent && p.y>=box.top-144 && p.y<=box.bottom+144;
     });
     const wires=routes.filter(({points})=>{
       for(let i=1;i<points.length;i++) if(intersects(points[i-1],points[i],box)) return true;

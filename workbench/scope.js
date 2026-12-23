@@ -28,6 +28,7 @@ export function setupScope(clock) {
     $("#retention").disabled=!!clock.reviewing || playing && clock.replay;
     $('[data-cmd="stop-time"]').disabled=clock.stopped || !!error;
     $('[data-cmd="step"]').disabled=disabled || clock.stopped;
+    $('[data-cmd="cycle"]').disabled=$('[data-cmd="cycles"]').disabled=disabled || clock.stopped;
     $('[data-cmd="replay"]').disabled=disabled || clock.stopped || !trace.end;
     $("#time").textContent=ms(cursor);
     $("#rate").textContent=clock.stopped?(trace?"중지 · 마지막 "+ms(trace.end):"측정 전 중지"):error?"마지막 정상 시각":playing&&rate!==null?"실제 "+rate.toFixed(2)+"×":clock.mode;

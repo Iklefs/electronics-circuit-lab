@@ -325,7 +325,7 @@
 
 ## 7. 현재 구현과 설계 제안
 
-**신규 계산 모듈** — [혼합 신호 엔진과 회로 데이터 형식](simulation/README.md)에서 SIM-01~04의 기준 회로, 실행 절차와 모델 한계를 확인할 수 있다. [4비트 누산기](simulation/examples/accumulator.json)는 CPU-01의 클록 단위 덧셈과 레지스터·메모리 갱신을 시험한다. 현재 [기본 작업대](workbench/main.js)는 이 모듈로 직류와 논리 회로를 계산한다. 시간축과 CPU 편집은 아직 엔진 시험 단계다. 아래 표는 새 작업대 이전의 구현을 설명한다.
+**신규 계산 모듈** — [혼합 신호 엔진과 회로 데이터 형식](simulation/README.md)에서 SIM-01~04의 기준 회로, 실행 절차와 모델 한계를 확인할 수 있다. [4비트 누산기](simulation/examples/accumulator.json)는 CPU-01의 클록 단위 덧셈과 레지스터·메모리 갱신을 시험한다. 현재 [기본 작업대](workbench/main.js)는 같은 모듈로 시간축을 포함한 혼합 회로를 계산한다. [한 칸 더](workbench/examples/one-more.json)는 이 작업대에서 열어 클록을 진행하고 내부 게이트와 배선을 수정할 수 있다. 아래 표는 새 작업대 이전의 구현을 설명한다.
 
 [기존 README](https://github.com/Iklefs/electronics-circuit-lab/blob/main/README.md)는 실험 아이디어를 참고하는 자료다. 아래 현황은 작업 공간의 커밋 `d3fb01e`에서 코드를 읽어 확인한 내용이다. 특히 편집기, 계산 엔진, 저장 형식이 서로 다른 한도를 적용하므로 큰 작품을 열어 다시 저장하는 전체 경로를 점검한다.
 

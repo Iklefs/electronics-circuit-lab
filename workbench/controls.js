@@ -1,3 +1,4 @@
+import {valueLabel} from "./sequential.js";
 import {catalog,resistance} from "./catalog.js";
 import {format,brightness,levelOf,potential,toneLabel} from "./draw.js";
 
@@ -69,6 +70,7 @@ export function contact(id) {
 export function output(part,frame,nets) {
   const {id,type}=part;
   const m=frame?.parts[id];
+  if(catalog[type].leads) return valueLabel(m?.value,part.legend);
   if(type==="led") return brightness(m)+" · "+format(m?.amps,"A")+(m?.overRating?" ⚠ 정격 초과":"");
   if(type==="resistor" || part.setting!==undefined)
     return (type==="resistor"?part.value+" Ω":resistance(part)+" Ω")+" · "+format(m?.amps,"A");
@@ -107,14 +109,18 @@ export function updateFace(list,items,frame,nets,atCursor,watch) {
     } else if(p.bit!==undefined) {
       const label=p.type==="button"?(p.bit?"눌림":"누르기"):p.type==="input"?Number(p.bit):p.bit?"닫힘":"열림";
       el.setAttribute("aria-pressed",p.bit);
-      const value=id+" · "+label;
+      const value=(p.caption??id)+" · "+label;
       if(el.textContent!==value) el.textContent=value;
     } else {
       const m=frame?.parts[id];
       const lit=p.type==="led" && Number(m?.amps)>0;
       el.classList.toggle("lit",lit);
       if(lit) el.style.setProperty("--light",Math.min(1,.18+Number(m.relativeLight)));
-      const value=id+" · "+output(p,frame,nets);
+      const compact=p.type==="led" && p.caption;
+      el.classList.toggle("compact-led",!!compact);
+      const value=compact?p.caption+" "+(m?.overRating?"⚠":!m?"—":lit?"●":"○"):
+        (p.caption??id)+" · "+output(p,frame,nets);
+      el.title=id+" · "+output(p,frame,nets);
       const text=el.querySelector("strong");
       if(text.textContent!==value) text.textContent=value;
     }

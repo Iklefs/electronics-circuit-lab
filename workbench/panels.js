@@ -1,3 +1,4 @@
+import {valueLabel,word} from "./sequential.js";
 import {partAt} from "../simulation/repeat.js";
 import {bankFields,bankPath} from "./bank.js";
 import {catalog,resistance} from "./catalog.js";
@@ -6,6 +7,10 @@ import {icon,glyph} from "./art.js";
 import {esc,format,potential,levelOf,brightness,toneLabel} from "./draw.js";
 
 const definitions = {
+  clock:"0 V에서 시작하는 5 V 클록입니다. 주기를 바꾸면 새 기록을 시작합니다.",
+  dff:"CLK가 0에서 1로 바뀔 때 EN이 1이면 D를 Q에 저장합니다. EN을 5 V에 연결하면 항상 기록합니다.",
+  register:"CLK 상승 시 EN이 1이면 D3…D0을 Q3…Q0에 저장합니다. 맨 위가 최상위 비트입니다.",
+  rom:"A3…A0의 주소로 선택한 값을 Q3…Q0에 출력합니다. 주소별 값을 바꾸면 회로가 초기화됩니다.",
   button:"누르는 동안에만 두 단자가 연결됩니다. 손을 떼면 즉시 열리는 이상적인 접점입니다.",
   dial:"두 단자 사이의 저항을 150 Ω에서 1,150 Ω까지 바꿉니다. 처음에는 0%입니다. 실제 손잡이의 접촉 저항은 생략합니다.",
   light:"가상 광원이 밝을수록 저항이 작아집니다. 0%에서 10,180 Ω, 처음 밝기인 100%에서 180 Ω입니다. 실제 센서의 지연과 비선형성은 생략합니다.",
@@ -46,6 +51,15 @@ export function library(filter) {
   }).join("") || '<p class="empty">일치하는 부품이 없습니다.</p>';
 }
 
+const words=(n,v,legend)=>Array.from({length:n},(_,i)=>`<option value="${i}" ${v===i?"selected":""}>${n===2?i:i+" · "+word(i)}${legend?.[i]?" "+esc(legend[i]):""}</option>`).join("");
+function storageFields(item,def) {
+  const pins=def.leads.map((name,i)=>`<option value="${i}" ${i===def.output?"selected":""}>${name}</option>`).join("");
+  const settings=item.type==="rom"?`<details id="rom-table"><summary>ROM 내용 편집</summary>
+    ${item.words.map((v,i)=>`<label>주소 ${i}<select data-word="${i}">${words(16,v,item.legend)}</select></label>`).join("")}</details>`:
+    `<label>초기값<select id="seed">${words(item.type==="dff"?2:16,item.seed)}</select></label>`;
+  return `<div class="storage-fields">${settings}<label>파형 단자<select id="device-pin">${pins}</select></label></div>`;
+}
+
 export function fields(item,position,related=[],explain=false) {
   if (!item) return `<div class="empty">${icon("select",30)}<b>부품을 선택하세요</b>부품의 속성과 측정값을<br>여기에서 확인할 수 있습니다.</div>`;
   if(item.type==="chip") return `<div class="identity"><div>${icon("chip")}</div><b>${esc(item.name)}</b><span>${item.id}</span></div>
@@ -56,7 +70,10 @@ export function fields(item,position,related=[],explain=false) {
   const def=catalog[type];
   const info=def?definitions[type]:"배선을 선택하고 Delete를 누르면 연결이 해제됩니다.";
   let field="";
-  if(type==="repeat") field=bankFields(item,position);
+  if(def?.leads) field=storageFields(item,def);
+  else if(["and","or","xor"].includes(type)) field=`<label class="storage-fields">게이트 종류<select id="gate-model">
+    ${["and","or","xor"].map(t=>`<option value="${t}" ${type===t?"selected":""}>${catalog[t].name}</option>`).join("")}</select></label>`;
+  else if(type==="repeat") field=bankFields(item,position);
   else if(type==="button") field=contact(id);
   else if(item.setting!==undefined) field=adjuster(item)+`<p>저항 ${resistance(item)} Ω</p>`;
   else if (def?.unit) {
@@ -78,8 +95,11 @@ export function fields(item,position,related=[],explain=false) {
     ${related.map(p=>`<button data-related="${p.id}">${p.id} · ${catalog[p.type].name} 보기</button>`).join("")}
     </details>`;
   return `<div class="identity"><div>${def?glyph(type):icon("wire")}</div>
-    <b>${def?.name??"배선"}</b><span>${id}</span></div>
-    ${field}<p class="explain">${info}</p>`;
+    <b>${esc(def?.name??"배선")}</b><span>${id}</span></div>
+    ${field}
+    ${def?.leads || ["button","led","and","or","xor"].includes(type)?
+      `<label>표시 이름<input id="caption" class="lab-field" maxlength="16" placeholder="${id}" value="${esc(item.caption??"")}"></label>`:""}
+    <p class="explain">${info}</p>`;
 }
 
 export function metrics(item,frame,nets,running,problem,mode="실시간",position) {
@@ -88,7 +108,12 @@ export function metrics(item,frame,nets,running,problem,mode="실시간",positio
   const unipolar = !type || ["ground","junction","probe","buzzer","meter"].includes(type);
   const v=potential(frame,nets,item.a||id+":0");
   const rows = [];
-  if(type==="chip") {
+  if(catalog[type]?.leads) {
+    rows.push(["출력",esc(valueLabel(m?.value,item.legend))]);
+    if(type==="rom") rows.push(["주소",m?.address??"—"]);
+    else rows.push(["클록 상승",m?.edges??"—"]);
+    catalog[type].leads.forEach((pin,i)=>rows.push([pin,format(potential(frame,nets,id+":"+i),"V")]));
+  } else if(type==="chip") {
     for(const port of item.ports) {
       const volts=potential(frame,nets,port.pin);
       const logic=frame?levelOf(volts):"—";
@@ -118,7 +143,7 @@ export const shortcuts = key=>`<div class="help">
   <p>부품함에서 원하는 부품을 끌어 놓거나 눌러 추가하세요. 작은 원 두 개를 차례로 누르면 배선이 연결됩니다.</p>
   <p>스위치나 논리 입력을 누르면 상태가 바뀝니다. 빈 곳을 끌어 이동하세요. 두 손가락을 벌리거나 모으면 확대·축소되고, 함께 끌면 화면이 이동합니다. 마우스 휠로도 확대할 수 있습니다.</p>
   ${[["명령 찾기 / 키 변경","?"],["선택 / 다중 / 배선 / 이동",["select","multi","wire","hand"].map(key).join(" · ")],["회전 / 복제 / 삭제",[key("rotate"),key("duplicate"),"Delete"].join(" · ")],["칩 묶기 / 내부 / 풀기",["package","enter-chip","unpack"].map(key).join(" · ")],["복사 / 잘라내기 / 붙여넣기","Ctrl C · X · V"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 부품함 검색",key("fit")+" · /"],["회로에서 찾기","Ctrl F"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
-  <p>커패시터나 펄스 전원이 있으면 0 ms에서 시작합니다. 한 단계로 정해진 시간만큼 진행하고, 일시정지 후 파형이나 슬라이더에서 전압을 읽으세요. 회로 구성이나 부품값을 바꾸면 새 기록을 시작합니다.</p>
+  <p>커패시터, 펄스 전원 또는 클록이 있으면 0 ms에서 시작합니다. 한 단계로 정해진 시간만큼 진행하고, 일시정지 후 파형이나 슬라이더에서 전압을 읽으세요. 회로 구성이나 부품값을 바꾸면 새 기록을 시작합니다.</p>
   <p>다중 선택 도구로 부품을 하나씩 누르거나 영역을 드래그하세요. Shift를 누른 채 추가로 선택할 수 있습니다. 부품을 함께 옮길 때는 선택 도구를 쓰세요.</p>
   <p>축소된 전체 보기에서 원하는 지점을 누르면 확대됩니다. 회로 메뉴의 ‘회로에서 찾기’로 번호를 검색해 바로 이동할 수도 있습니다.</p>
   <p>논리 부품에는 5 V 전원이 내장됩니다. 접지가 없으면 첫 직류 전원의 음극을 0 V로 둡니다.</p>

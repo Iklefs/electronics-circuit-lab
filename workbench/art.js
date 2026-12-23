@@ -37,6 +37,8 @@ export function symbol(type, on=false, level="X") {
   switch (type) {
     case "dc":return path("M-64 0H-32M32 0H64") + '<circle r="32" fill="white"/>'+path("M-14 -8V8M-22 0H-6M14 -8V8");
     case "capacitor":return path("M-64 0H-8M-8 -29V29M8 -29V29M8 0H64M-30 -17H-16M-23 -24V-10");
+    case "clock":return box(-40,-28,80,56)+path("M40 0H64M-26 12H-14V-12H0V12H14V-12H26");
+    case "dff": case "register": case "rom":return box(-38,-32,76,64)+path("M-64 -16H-38M-64 16H-38L-28 22L-38 28M38 -16H64M38 16H64M-19 0H-6V-13H7V0H20");
     case "pulse":return path("M-64 0H-32M32 0H64")+'<circle r="32" fill="white"/>'+path("M-21 11H-12V-11H8V11H21M-48 -20V-8M-54 -14H-42");
     case "resistor":return path("M-64 0H-40L-32 -16 -16 16 0 -16 16 16 32 -16 40 0H64");
     case "dial":return symbol("resistor")+path("M-28 30L26 -30H12M26 -30V-16");

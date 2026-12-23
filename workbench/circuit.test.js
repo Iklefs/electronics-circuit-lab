@@ -59,6 +59,13 @@ test("the first source defines the reference in a simple two-part loop", () => {
   }
 });
 
+test("stacked gates with two shared inputs have distinct wire paths",()=>{
+  const a=pins(make("xor","U1",0,0)),b=pins(make("and","U2",0,160));
+  const tracks=[0,1].map(i=>route(a[i],b[i]));
+  assert.ok(tracks.every(path=>path.length===4 && path[1].x<path[0].x));
+  assert.notEqual(tracks[0][1].x,tracks[1][1].x);
+});
+
 test("probe shows AND truth table and unknown for a disconnected output", () => {
   const doc=examples.logic();
   for (const a of [false,true]) for (const b of [false,true]) {

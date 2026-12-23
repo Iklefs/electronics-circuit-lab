@@ -19,6 +19,7 @@
     <div id="menu" hidden>
       <button data-cmd="locate"><i data-icon="search"></i>회로에서 찾기</button>
       <button data-cmd="commands"><i data-icon="keyboard"></i>명령 찾기 · ?</button>
+      <button data-cmd="export"><i data-icon="save"></i>실험 기록 · 내보내기</button>
       <button data-cmd="preferences"><i data-icon="sliders"></i>개인 화면 설정</button>
       <button data-cmd="face"><i data-icon="sliders"></i>외장 구성</button>
       <button data-cmd="rename"><i data-icon="edit"></i>이름 변경</button>
@@ -27,6 +28,10 @@
       <button data-cmd="previous" id="previous" hidden><i data-icon="undo"></i><span>이전 저장본 열기<small></small><time></time></span></button>
       <hr><small>예제 열기</small>
       <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>
+      <button data-cmd="cpu"><i data-icon="chip"></i>한 칸 더 · 4비트 CPU</button>
+      <button data-cmd="divider"><i data-icon="pulse"></i>전압 분배 회로</button>
+      <button data-cmd="button"><i data-icon="bulb"></i>A 버튼 입력부</button>
+      <button data-cmd="bell"><i data-icon="bulb"></i>초인종 수리</button>
       <button data-cmd="light"><i data-icon="bulb"></i>빛과 소리 실험</button>
       <button data-cmd="rc"><i data-icon="pulse"></i>RC 충전</button>
       <button data-cmd="pulse"><i data-icon="pulse"></i>펄스 전원 실험</button>
@@ -110,6 +115,8 @@
     <div class="time-controls">
       <div class="time-readout"><strong id="time">0 ms</strong><span id="rate"></span></div>
       <button data-cmd="step">한 단계</button>
+      <button data-cmd="cycle" hidden>한 주기</button>
+      <button data-cmd="cycles" hidden>3주기</button>
       <select id="increment" aria-label="한 단계 간격">
         <option>0.25 ms</option><option>1 ms</option><option>10 ms</option><option selected>50 ms</option><option>100 ms</option><option value="1000">1 s</option>
       </select>

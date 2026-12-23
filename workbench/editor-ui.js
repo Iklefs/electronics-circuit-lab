@@ -4,7 +4,7 @@ import {icon} from "./art.js";
 import {faceTypes,roles,preview,project,extract} from "./modules.js";
 
 const $=selector=>document.querySelector(selector);
-export const titleOf=p=>p.name??catalog[p.type]?.name??"배선";
+export const titleOf=p=>(p.name??catalog[p.type]?.name??"배선")+(p.caption?" · "+p.caption:"");
 const nameOf=p=>esc(p.id+" · "+titleOf(p));
 const primary=label=>`<button value="ok" class="lab-button" data-kind="primary">${label}</button>`;
 

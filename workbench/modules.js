@@ -3,9 +3,9 @@ import {catalog} from "./catalog.js";
 // Chips are a view over physical parts. The solver, traces and saved wires
 // always address the original terminals, including inside nested chips.
 export const owner=pin=>pin.split(":")[0];
-export const faceTypes=["input","switch","led","probe","button","dial","light","buzzer","meter"];
+export const faceTypes=["input","switch","led","probe","button","dial","light","buzzer","meter","dff","register","rom","clock"];
 export const roles=["입력","출력","양방향","전원","접지"];
-const gates=new Set(["and","or","not","xor","repeat"]);
+const gates=new Set(["and","or","not","xor","repeat","dff","register","rom","clock"]);
 const objects=doc=>doc.groups?[...doc.parts,...doc.groups]:doc.parts;
 
 export function allocator(doc) {
@@ -77,7 +77,14 @@ export function project(doc,scope=null) {
     if(!a || !b) throw Error("Missing chip port");
     wires.push({...wire,a,b});
   }
-  return {parts,wires};
+  if(!group) return {parts,wires};
+  // Name the inner terminals even when the signal exits via a nested chip.
+  const ports=new Map();
+  for(const {pin,name} of group.ports) {
+    const key=mapping.get(owner(pin))?.map(pin);
+    if(key) ports.set(key,name);
+  }
+  return {parts,wires,ports};
 }
 
 function kind(parts) {
@@ -115,7 +122,7 @@ export function preview(doc,ids) {
       const pin=p.id+":"+i;
       if(!used.has(pin)) expose(pin);
       if(gates.has(p.type) && !rolesByNet.has(root(pin))) {
-        rolesByNet.set(root(pin),p.type!=="repeat" && i===count-1?"출력":"입력");
+        rolesByNet.set(root(pin),p.type!=="repeat" && i>=(catalog[p.type].output??count-1)?"출력":"입력");
       }
     }
   }

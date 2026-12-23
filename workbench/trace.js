@@ -99,7 +99,7 @@ export class FrameTrace {
   edges=0;
   constructor(first,parts) {
     this.bits=bitChannels(parts);
-    this.pulse=parts.find(p=>p.type==="pulse").id;
+    this.pulse=parts.find(p=>p.type==="pulse" || p.type==="clock").id;
     this.slots=[first];
     this.append({atNs:first.atNs,slot:0});
   }

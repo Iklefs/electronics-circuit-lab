@@ -21,6 +21,8 @@
     "bench:scale": "npm run build:portable && node scripts/test-scale.cjs --bench",
     "bench:mixed": "node simulation/mixed-bench.mjs",
     "test:editing": "npm run build:portable && node scripts/test-editing.cjs",
+    "test:lab": "npm run build:portable && node scripts/test-lab.cjs",
+    "test:spice": "node scripts/test-spice.mjs",
     "test:controls": "npm run build:portable && node scripts/test-controls.cjs && node scripts/test-zoom.cjs"
   },
   "devDependencies": {
