@@ -6,15 +6,16 @@ const $=s=>document.querySelector(s);
 const preferenceKey="circuit-lab:personal:1";
 const modes=["both","work","circuit"];
 export function personalView(notice) {
-  let start="both",size=22,explain=false;
+  let start="both",size=22,explain=false,wireSignals=false;
   try {
     const value=JSON.parse(localStorage.getItem(preferenceKey));
     if(modes.includes(value?.start)) start=value.start;
     if(Number.isInteger(value?.size) && value.size>=12 && value.size<=45) size=value.size;
     explain=value?.explain===true;
+    wireSignals=value?.wireSignals===true;
   } catch { /* Defaults also work when storage is disabled. */ }
   function save() {
-    try {localStorage.setItem(preferenceKey,JSON.stringify({start,size,explain}));}
+    try {localStorage.setItem(preferenceKey,JSON.stringify({start,size,explain,wireSignals}));}
     catch {notice("개인 설정을 이 창에서만 유지합니다.");}
   }
   let mode=start;
@@ -31,22 +32,35 @@ export function personalView(notice) {
   return {
     apply,
     get explain(){return explain;},
+    get wireSignals(){return wireSignals;},
     rememberExplanation(open){explain=open;save();},
     reset(){mode=start;},
     show(value,hasFace){mode=value;apply(hasFace);},
-    configure(modal,hasFace) {
+    configure(modal,hasFace,refresh) {
       modal("개인 화면 설정",`<div id="preferences">
         <label>작품을 열 때<select id="start-view">${$("#view-mode").innerHTML}</select></label>
         <p>외장이 없으면 회로가 열립니다. 현재 화면을 바꿔도 시작 설정은 유지됩니다.</p>
         <label>함께 보기의 외장 높이 <output>${size}%</output>
           <input type="range" id="front-size" min="12" max="45" value="${size}"></label>
         <label><input type="checkbox" id="show-why" ${explain?"checked":""}> LED 설명 펼쳐 두기</label>
+        <section id="wire-options">
+          <label><input type="checkbox" id="wire-signals" aria-describedby="wire-levels" ${wireSignals?"checked":""}> 배선 색으로 신호 표시</label>
+          <div id="wire-levels">
+            <span class="lab-signal" data-signal="1">1 높음</span>
+            <span class="lab-signal" data-signal="0">0 낮음</span>
+            <span class="lab-signal" data-signal="X">X 미정</span>
+            <p>접지 기준으로 3.5 V 이상은 1, 1.5 V 이하는 0입니다. 중간 전압이거나 기준이 없으면 X로 표시합니다.</p>
+          </div>
+        </section>
         <button class="lab-button" data-kind="primary" value="ok">저장하고 적용</button></div>`,()=>{
-        start=$("#start-view").value;
+        const nextStart=$("#start-view").value;
+        if(nextStart!==start) mode=nextStart;
+        start=nextStart;
         size=Number($("#front-size").value);
         explain=$("#show-why").checked;
-        mode=start;
+        wireSignals=$("#wire-signals").checked;
         apply(hasFace);
+        refresh();
         const why=$("#why");
         if(why) why.open=explain;
         save();

@@ -13,11 +13,30 @@ export function format(value, unit) {
   if (prefix===undefined) return v.toExponential(2)+" "+unit;
   return v.div("1e"+scale).toFixed(2)+" "+prefix+unit;
 }
-export const levelOf = v => v==null ? "X" : new D(v).lte("1.5") ? "0" : new D(v).gte("3.5") ? "1" : "X";
+export function levelOf(v) {
+  if(v==null) return "X";
+  if(v==="0" || v==="5") return v==="0"?"0":"1";
+  const volts=new D(v);
+  return volts.lte("1.5")?"0":volts.gte("3.5")?"1":"X";
+}
 export function potential(frame,nets,key) {
   const n=frame?.nodes[nets.get(key)];
   return n?.ref===frame?.nodes[nets.get("reference")]?.ref ? n?.volts : null;
 }
+// One character per visible wire, in the same order as the cached SVG.
+export function wireSignals(wires,frame,nets) {
+  if(!frame) return "";
+  return wires.map(({wire})=>levelOf(potential(frame,nets,wire.a))).join("");
+}
+
+function overviewWires(paths,signals) {
+  if(!signals) return `<path class="overview-wire" d="${paths.join("")}"/>`;
+  const groups={"0":[],"1":[],X:[]};
+  paths.forEach((path,i)=>groups[signals[i]].push(path));
+  return Object.entries(groups).map(([level,lines])=>lines.length?
+    `<path class="overview-wire" data-signal="${level}" d="${lines.join("")}"/>`:"").join("");
+}
+
 const text = (x,y,s,cls="",a="middle")=>`<text x="${x}" y="${y}" class="${cls}" text-anchor="${a}">${esc(s)}</text>`;
 const mono = (p,def)=>p.value!==undefined ? p.value+(/[a-zA-Zµμ]$/.test(p.value)?"":" ")+def.unit : "";
 export function brightness(reading) {
@@ -94,18 +113,18 @@ function body(p,selected,reading,v) {
     ${labels(p,on,reading,level)}
   </g>`;
 }
-export function draw(scene,selected,frame,nets,start,atCursor=p=>p,multi=new Set()) {
+export function draw(scene,selected,frame,nets,start,atCursor=p=>p,multi=new Set(),signals="") {
   const {visible,endpoints}=scene;
   if(scene.overview) {
-    // At this scale labels are unreadable. Batch the overview into two
-    // paths and switch back to interactive symbols when the user zooms in.
+    // At this scale labels are unreadable. Batch by signal level
+    // and switch back to interactive symbols when the user zooms in.
     const paths=scene.overviewPaths??={
-      wires:scene.wires.map(({points})=>pathOf(points)).join(""),
+      wires:scene.wires.map(({points})=>pathOf(points)),
       parts:visible.map(({part:p})=>`M${p.x-46} ${p.y-26}h92v52h-92Z`).join(""),
     };
     const active=visible.find(({part})=>part.id===selected)?.part;
     const marker=active?`<circle cx="${active.x}" cy="${active.y}" r="82" fill="none" stroke="var(--blue)" stroke-width="20"/>`:"";
-    return {parts:[],endpoints,wires:`<path class="overview-wire" d="${paths.wires}"/>`,
+    return {parts:[],endpoints,wires:overviewWires(paths.wires,signals),
       terminals:`<path class="overview-part" d="${paths.parts}"/>${marker}`};
   }
   // The paths and terminals are static across solver updates. Rebuild

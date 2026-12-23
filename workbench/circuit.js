@@ -182,6 +182,11 @@ export function restore(data) {
   return restoreModules({format:data.format,name:data.name,parts,wires},data,terminals);
 }
 
+// Folded pins share the same electrical nodes as their inner terminals.
+export function mapChipPorts(nets,chip) {
+  chip.ports.forEach(({pin},i)=>nets.set(chip.id+":"+i,nets.get(pin)));
+}
+
 // Only explicit terminal-to-terminal connections conduct. Layout is independent.
 export function netlist(doc, revision, held=new Set()) {
   const parent=new Map();
@@ -204,6 +209,7 @@ export function netlist(doc, revision, held=new Set()) {
   if (!grounds.length && battery) join("g",battery.id+":1");
   const nets = new Map(doc.parts.flatMap(pins).map(t=>[t.key,root(t.key)]));
   nets.set("reference",root("g"));
+  for(const chip of doc.groups??[]) mapChipPorts(nets,chip);
   const parts=[];
   let powered=false,repeats=false;
   for (const part of doc.parts) {

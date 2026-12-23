@@ -447,6 +447,13 @@ dialog:has(#command-list,#face-list,.offsets) {width:min(94%,420px)}
 .signal-select {display:grid;gap:6px;margin-top:14px}
 body:has(#timeline[hidden]) .signal-select {display:none}
 .wire.internal .line {stroke:var(--blue);stroke-width:4}
+.wire[data-signal="1"] .line,.overview-wire[data-signal="1"] {stroke:var(--lab-high);stroke-width:4}
+.wire[data-signal="0"] .line,.overview-wire[data-signal="0"] {stroke:var(--lab-low);stroke-width:2}
+.wire[data-signal=X] .line,.overview-wire[data-signal=X] {stroke:var(--lab-unknown);stroke-width:3;stroke-dasharray:9 5}
+.overview-wire[data-signal] {stroke-width:1}
+.overview-wire[data-signal="1"] {stroke-width:2}
+.wire[data-signal]:is(.selected,.internal) .wire-hit {stroke:var(--blue);stroke-opacity:.25;stroke-width:12px}
+.wire[data-signal]:focus-visible .wire-hit {stroke:var(--lab-focus);stroke-opacity:.35}
 .terminal.boundary .port {r:7px;stroke:#a04b09;fill:#fff2de;stroke-width:3}
 
 /* Personal view controls and live instrument panel */
@@ -495,6 +502,11 @@ body[data-view=work] :is(#hint,#wiring-guide) {display:none}
 #preferences {display:grid;gap:16px;line-height:1.6}
 #preferences select {margin:6px 0 0;display:block;border-radius:8px;padding:10px;width:100%;font:inherit}
 #preferences label {cursor:pointer}
+#wire-options {background:var(--lab-canvas);padding:4px 12px 12px;border-radius:10px}
+#wire-options label {display:flex;align-items:center;gap:6px;min-height:44px;font-weight:600}
+#wire-levels {display:flex;gap:6px 14px;flex-wrap:wrap}
+#wire-levels .lab-signal {gap:6px;padding:0;border:0;font:600 13px var(--lab-font)}
+#wire-levels .lab-signal::before {width:24px}
 #why {margin-top:16px;background:var(--pale);border-radius:10px;font-size:13px;line-height:1.65;padding:10px}
 #why summary {font-weight:700;color:var(--blue);cursor:pointer}
 #why p {margin-top:8px}

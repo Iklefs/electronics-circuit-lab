@@ -15,8 +15,8 @@ import {Timeline} from "./timeline.js";
 import {setupScope} from "./scope.js";
 import {createRunner} from "./runner.js";
 import Solver from "../simulation/worker.js?worker&inline";
-import { catalog, chipHeight, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
-import { draw, pathOf, esc } from "./draw.js";
+import { catalog, chipHeight, checkedValue, examples, grid, make, mapChipPorts, netlist, restore, route } from "./circuit.js";
+import { draw, pathOf, esc, wireSignals } from "./draw.js";
 import { icon } from "./art.js";
 import { fields, library, metrics, shortcuts, toolButtons } from "./panels.js";
 
@@ -199,11 +199,13 @@ function renderBoard() {
   geometry??=layout(currentSheet());
   const next=geometry.windowAt(camera,board.clientWidth,board.clientHeight);
   if(!start) $("#pending").removeAttribute("d");
-  if(next===scene && scene.overview && scene.selected===selected) return;
+  const signals=personal.wireSignals?wireSignals(next.wires,frame,nets):"";
+  if(next===scene && scene.overview && scene.selected===selected && rendered?.signals===signals) return;
   scene=next;
   scene.selected=selected;
   board.classList.toggle("overview",scene.overview);
-  const out=draw(scene,selected,frame,nets,start,atCursor,multi);
+  const out=draw(scene,selected,frame,nets,start,atCursor,multi,signals);
+  out.signals=signals;
   endpoints=out.endpoints;
   const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
   // A switch or a solver reply normally changes only a few symbols. Keep
@@ -217,7 +219,20 @@ function renderBoard() {
     });
     if(!start) layer.querySelector(".candidate")?.classList.remove("candidate");
   }
-  if(rendered?.wires!==out.wires) $("#wires").innerHTML=out.wires;
+  const replaced=rendered?.wires!==out.wires;
+  if(replaced) $("#wires").innerHTML=out.wires;
+  // Preserve wire focus and pointer targets while the simulation advances.
+  const previous=replaced?"":rendered.signals;
+  if(!scene.overview && signals!==previous) {
+    const wires=$("#wires").children;
+    for(let i=0;i<wires.length;i++) {
+      if(signals[i]===previous[i]) continue;
+      const el=wires[i],level=signals[i];
+      if(level) el.dataset.signal=level;
+      else delete el.dataset.signal;
+      el.setAttribute("aria-label","배선 "+el.dataset.wire+(level?" · 신호 "+level:""));
+    }
+  }
   rendered=out;
   for(const el of layer.querySelectorAll(".fault")) el.classList.remove("fault");
   if(faults.size) for(const el of layer.querySelectorAll("[data-part]")) {
@@ -298,7 +313,6 @@ function paint() {
   if(item?.type==="repeat") {
     try {rowIndex(position,item.count);} catch {position="1";}
   } else position="1";
-  for(const chip of doc.groups??[]) chip.ports.forEach(({pin},i)=>nets.set(chip.id+":"+i,nets.get(pin)));
   const chosen=multi.size?currentSheet().parts.filter(p=>multi.has(p.id)):[];
   personal.apply(!!doc.face?.length);
   const adjacent=item?.type==="led"?relatedResistors(item):[];
@@ -566,6 +580,7 @@ function fold() {
   packageDialog(modal,doc,currentSheet().parts.filter(p=>chosen.has(p.id)),({ids,name,ports})=>{
     change(()=>{
       const group=packageParts(doc,ids,name,ports);
+      mapChipPorts(nets,group); // Folding preserves the existing simulation.
       select([group.id]);mode="select";main.dataset.panel="";
     },false);
   });
@@ -686,7 +701,7 @@ function command(cmd) {
       loadCircuit(examples.bell());
       notice("버튼을 놓을 때 부저가 X입니다. R1의 두 단자를 확인하세요.");
       break;
-    case "preferences":return personal.configure(modal,!!doc.face?.length);
+    case "preferences":return personal.configure(modal,!!doc.face?.length,renderBoard);
     case "pin":
       watch=watch===p.id?null:p.id;
       paint();return;
