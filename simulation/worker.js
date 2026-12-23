@@ -12,7 +12,7 @@ const send = message => self.postMessage({ revision, ...message });
 // At most one result batch is in transit, even with a slow consumer.
 self.onmessage = ({ data }) => {
   if (data.type === "ack") {
-    acknowledge?.();
+    acknowledge?.(data.pause);
     acknowledge = undefined;
   } else {
     requests = requests.then(() => handle(data));
@@ -26,7 +26,7 @@ async function handle(data) {
     const received = new Promise(resolve => { acknowledge = resolve; });
     send({ type: "samples", frames });
     frames = [];
-    await received;
+    return await received;
   }
   try {
     if (data.type === "load") {
@@ -46,11 +46,15 @@ async function handle(data) {
       send({ type: "memory", id, address, value: simulation.readMemory(id, address), lastValidNs });
     } else if (data.type === "advance" || data.type === "step") {
       if (!simulation) throw new SimulationError("NOT_LOADED");
-      const targetNs = data.type === "step" ? simulation.clockTargetNs(data.id) : data.targetNs;
+      let targetNs = data.type === "step" ? simulation.clockTargetNs(data.id) : data.targetNs;
       for (const frame of simulation.samplesUntil(targetNs, data.events)) {
         frames.push(frame);
         lastValidNs = frame.atNs;
-        if (frames.length >= batchSize) await flush();
+        // Yield control at a committed sample, even for very fast clocks.
+        if (frames.length >= batchSize && await flush()) {
+          targetNs = lastValidNs;
+          break;
+        }
       }
       await flush();
       send({ type: "complete", targetNs, lastValidNs });

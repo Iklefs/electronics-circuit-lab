@@ -1,4 +1,6 @@
 import {openBrowserWorkspace} from "./workspace.js";
+import {Timeline} from "./timeline.js";
+import {setupScope} from "./scope.js";
 import {createRunner} from "./runner.js";
 import Solver from "../simulation/worker.js?worker&inline";
 import { catalog, checkedValue, examples, grid, make, netlist, restore, route } from "./circuit.js";
@@ -87,7 +89,9 @@ function saveLocal() {
 }
 function setProject(next,layout) {
   doc=next;
-  selected=layout?layout.selected:(doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
+  selected=layout?layout.selected:(
+    doc.parts.find(p=>p.type==="capacitor")??doc.parts.find(p=>p.type==="pulse")??
+    doc.parts.find(p=>p.id==="R1")??doc.parts[0])?.id;
   if(!selection()) selected=null;
   if(layout && !layout.autoFit) {
     camera={...layout.camera};autoFit=false;view();
@@ -109,9 +113,21 @@ async function restoreLocal() {
 window.addEventListener("pagehide",()=>{
   if(!unsaved && !pendingSaves) try {workspace?.remember(localView());} catch { /* the circuit is already saved */ }
 });
-let rendered;
+let rendered,timed=false;
+const clock=new Timeline((ns,events)=>runner.advance(ns,events),()=>{
+  if(!timed || problem) return;
+  frame=clock.trace?.read(clock.cursor);
+  renderBoard();readings();
+});
+const updateScope=setupScope(clock);
+function atCursor(part) {
+  const bits=timed && clock.trace?.bits.get(part?.id);
+  return bits && (clock.reviewing || clock.replay && clock.playing)
+    ? {...part,...bits.at(clock.cursor)}:part;
+}
 function renderBoard() {
-  const out=draw(doc,selected,frame,nets,start);
+  const visible=timed && clock.trace?.bits.size?{...doc,parts:doc.parts.map(atCursor)}:doc;
+  const out=draw(visible,selected,frame,nets,start);
   endpoints=out.endpoints;
   const active=board.contains(document.activeElement)?document.activeElement.dataset:null;
   // A switch or a solver reply normally changes only a few symbols. Keep
@@ -138,20 +154,33 @@ function renderBoard() {
   $("#empty-board").hidden=doc.parts.length!==0;
 }
 function readings() {
-  $("#metrics").innerHTML=metrics(selection(),frame,nets,running,problem);
+  const active=timed?clock.playing || clock.pending:running;
+  const item=atCursor(selection());
+  if(timed) {
+    updateScope(item??doc.parts.find(p=>p.type==="capacitor"||p.type==="pulse"),nets,problem);
+    if(item?.bit!==undefined) {
+      for(const button of $("#fields").querySelectorAll("[data-bit]")) {
+        button.classList.toggle("chosen",item.bit===(button.dataset.bit==="1"));
+      }
+    }
+  }
+  $("#metrics").innerHTML=metrics(item,frame,nets,active,problem,timed?clock.mode:undefined);
   $("#diagnostic").hidden=!problem;
   $("#diagnostic span").textContent=problem;
   const target=[...faults][0];
   $("#diagnostic button").hidden=!target;
   if(target) $("#diagnostic button").textContent=target+" 보기";
-  const state=problem?"계산 오류":!running?"정지됨":!doc.parts.length?"준비됨":frame?"실행 중":"계산 중";
+  const state=problem?"계산 오류":timed?clock.mode:!running?"정지됨":!doc.parts.length?"준비됨":frame?"실행 중":"계산 중";
   $("#status").innerHTML='<em></em>'+state;
-  $("#status").className=problem?"bad":frame&&running?"live":"";
-  if($("#run").getAttribute("aria-pressed")===String(running)) return;
-  $("#run").innerHTML=running?icon("pause",17)+"<span>정지</span>":icon("play",17)+"<span>실행</span>";
-  $("#run").title=running?"시뮬레이션 정지 (Space)":"시뮬레이션 실행 (Space)";
-  $("#run").setAttribute("aria-label",running?"정지":"실행");
-  $("#run").setAttribute("aria-pressed",String(running));
+  $("#status").className=problem?"bad":frame&&active?"live":"";
+  const label=active?(timed?"일시정지":"정지"):"실행";
+  const run=$("#run");
+  run.disabled=timed && (!clock.trace || !!problem || clock.interrupt);
+  if(run.getAttribute("aria-label")===label) return;
+  run.innerHTML=icon(active?"pause":"play",17)+"<span>"+label+"</span>";
+  run.title="시뮬레이션 "+label+" (Space)";
+  run.setAttribute("aria-label",label);
+  run.setAttribute("aria-pressed",String(active));
 }
 function paint() {
   const item=selection();
@@ -178,13 +207,18 @@ const failures={
   VOLTAGE_CONFLICT:"전압 조건이 충돌합니다. 전원 양단이 직접 연결됐는지 확인하세요.",
   SINGULAR_NETWORK:"계산할 수 없는 연결입니다. 배선과 저항값을 확인하세요.",
   NON_CONVERGENCE:"출력이 안정되지 않습니다. 되먹임 연결을 확인하세요.",
+  PULSE_RESOLUTION:"펄스 주파수는 양수이고 반 주기가 1 ns 이상이어야 합니다.",
+  ZERO_CAPACITANCE:"0 F는 계산할 수 없습니다. 정전 용량을 바꿔 주세요.",
+  UNKNOWN_CAPACITOR_STATE:"커패시터의 두 단자 연결과 초기 전압을 확인하세요.",
   NUMBER_RANGE:"계산 범위를 벗어났습니다. 입력값은 유지됩니다.",
   INVALID_NUMBER:"숫자 형식을 확인하세요.", INVALID_UNIT:"단위를 확인하세요.",
   UNBALANCED_CURRENT:"전류 계산 오차가 큽니다. 부품값을 확인하세요.",
 };
 const runner=createRunner(Solver,(result,error)=>{
   frame=result;
+  if(timed && result) clock.ready(result,doc.parts);
   if(error) {
+    if(timed) clock.halt();
     const ids=new Set([error.part,...(error.parts??[])]);
     // A shared net includes healthy loads. Prefer the solver's specific
     // branch and only fall back to connected terminals for net-only errors.
@@ -198,10 +232,13 @@ const runner=createRunner(Solver,(result,error)=>{
     notice();
   } else if(Object.values(frame.parts).some(p=>p.overRating)) notice("LED 정격 전류 20 mA를 초과했습니다.");
   renderBoard(); readings();
-});
+},frames=>clock.receive(frames),ns=>clock.complete(ns));
 function simulate() {
   frame=null;problem="";faults.clear();notice();
-  if (!running || !doc.parts.length) {
+  clock.reset();
+  timed=doc.parts.some(p=>p.type==="capacitor"||p.type==="pulse");
+  $("#timeline").hidden=!timed;
+  if ((!timed && !running) || !doc.parts.length) {
     runner.stop();nets=new Map();return;
   }
   const {model,nets:map}=netlist(doc,String(++rev));
@@ -299,10 +336,18 @@ function connect(pin) {
     doc.wires.push({id:selected,a,b});
   });
 }
+function setBit(part,bit) {
+  if(!timed || !clock.trace || problem) return change(()=>{part.bit=bit;});
+  if(clock.reviewing || clock.playing && clock.replay) {
+    notice("기록 끝으로 이동하거나 초기화한 뒤 입력을 바꾸세요.");
+    paint();return;
+  }
+  change(()=>{part.bit=bit;clock.input(part);},false);
+}
 function activate(id) {
   selected=id;
   const p=selection();
-  if(p?.bit!==undefined) change(()=>{p.bit=!p.bit;});
+  if(p?.bit!==undefined) setBit(p,!p.bit);
   else paint();
 }
 function remove() {
@@ -387,7 +432,7 @@ function command(cmd) {
       break;
     }
     case "open":$("#file").click();break;
-    case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
+    case "rc":case "pulse":case "blank":case "led":case "logic":loadCircuit(examples[cmd]());notice("실행 취소로 이전 회로로 돌아갈 수 있습니다.");break;
     case "close":dialog.close("cancel");break;
     case "help":modal("사용법과 단축키",shortcuts);break;
     case "rename":
@@ -396,21 +441,33 @@ function command(cmd) {
         if (name) change(()=>{doc.name=name;},false);
       });
       $("#rename").select();break;
-    case "run":running=!running; simulate();paint();break;
+    case "run":
+      if(!timed) {running=!running;simulate();paint();}
+      else if(!$("#run").disabled) {
+        if(clock.playing || clock.pending) clock.pause();
+        else clock.play();
+      }
+      break;
+    case "step":clock.step(Math.round(parseFloat($("#increment").value)*1e6));break;
+    case "reset-time":simulate();paint();break;
+    case "replay":clock.play(true);break;
+    case "scope":
+      $("#scope").hidden=!$("#scope").hidden;
+      $('[data-cmd="scope"]').setAttribute("aria-expanded",String(!$("#scope").hidden));
+      readings();break;
   }
 }
 
-function editValue() {
-  const input=$("#value");
+function editValue(input) {
   if (!input) return;
-  const part=selection();
+  const part=selection(),key=input.id;
+  const unit=key==="value"?catalog[part.type].unit:"V";
   try {
-    const value=checkedValue(input.value,catalog[part.type].unit);
-    if (value!==part.value) change(()=>{part.value=value;});
+    const value=checkedValue(input.value,unit);
+    if (value!==part[key]) change(()=>{part[key]=value;});
     else paint();
   } catch {
-    const unit=catalog[part.type].unit;
-    $("#error").textContent=`숫자와 단위를 확인하세요. 현재 적용값은 ${part.value} ${unit}입니다.`;
+    $("#error").textContent=`숫자와 단위를 확인하세요. 현재 적용값은 ${part[key]} ${unit}입니다.`;
     input.setAttribute("aria-invalid","true");
     input.focus();
   }
@@ -419,8 +476,13 @@ function editValue() {
 $("#fields").addEventListener("pointerdown",e=>{
   if (e.target.closest("[data-preset]")) e.preventDefault();
 });
-$("#fields").addEventListener("submit",e=>{e.preventDefault();editValue();});
-$("#fields").addEventListener("change",e=>{if(e.target.id==="value") editValue();});
+$("#fields").addEventListener("keydown",e=>{
+  if(e.key==="Enter" && !e.isComposing && e.target.matches("#property input")) {
+    e.preventDefault();editValue(e.target);
+  }
+});
+$("#fields").addEventListener("submit",e=>{e.preventDefault();editValue(e.target.querySelector("input:focus"));});
+$("#fields").addEventListener("change",e=>{if(e.target.matches("#property input")) editValue(e.target);});
 $("#file").onchange=async e=>{
   const file=e.target.files[0]; e.target.value="";
   if(!file) return;
@@ -439,7 +501,7 @@ document.addEventListener("click",e=>{
   if(!b) return;
   if(b.dataset.cmd) command(b.dataset.cmd);
   if(b.dataset.preset) change(()=>{selection().value=b.dataset.preset;});
-  if(b.dataset.bit!==undefined) change(()=>{selection().bit=b.dataset.bit==="1";});
+  if(b.dataset.bit!==undefined) setBit(selection(),b.dataset.bit==="1");
 });
 $("#run").onclick=()=>command("run");
 $("#search").oninput=e=>{$("#catalog").innerHTML=library(e.target.value);};
@@ -652,17 +714,17 @@ board.addEventListener("wheel",e=>{
 window.addEventListener("keydown",e=>{
   if(e.isComposing || dialog.open) return;
   if(e.key==="Escape") {
-    if(e.target=== $("#value")) {e.target.value=selection().value;paint();}
+    if(e.target.matches("#property input")) {e.target.value=selection()[e.target.id];paint();}
     if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");}
     menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
   }
   const k=e.key.toLowerCase();
-  if(e.target.matches("input,textarea")) {
+  if(e.target.matches("input,textarea,select")) {
     if((e.ctrlKey||e.metaKey) && (k==="s"||k==="o")) {
       e.preventDefault();
-      if(e.target.id==="value") {
+      if(e.target.matches("#property input")) {
         e.target.blur();
-        if($("#value")?.getAttribute("aria-invalid")==="true") return;
+        if(e.target.getAttribute("aria-invalid")==="true") return;
       }
       command(k==="s"?"save":"open");
     }

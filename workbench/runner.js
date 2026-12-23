@@ -1,11 +1,11 @@
-// A completed worker can accept a fresh load. An in-flight calculation may
-// block its queue, so cancellation must terminate that worker immediately.
-export function createRunner(Solver,deliver) {
-  let worker=null,pending=null;
+// A busy worker may have a batch in transit. Terminate it on replacement,
+// but reuse an idle one for the next document.
+export function createRunner(Solver,deliver,receive,complete) {
+  let worker=null,revision=null,pending=null;
   function stop() {
     const previous=worker;
     worker=null;
-    pending=null;
+    revision=pending=null;
     previous?.terminate();
   }
   function fail() {
@@ -15,11 +15,20 @@ export function createRunner(Solver,deliver) {
   function start() {
     const task=new Solver();
     task.onmessage=({data})=>{
-      if(worker!==task || pending===null || data.revision!==pending) return;
-      if(data.type!=="ready" && data.type!=="error") return;
-      pending=null;
-      if(data.type==="error") deliver(null,data.diagnostic);
-      else deliver(data.frame);
+      if(worker!==task || pending===null || data.revision!==revision) return;
+      if(data.type==="samples" && pending==="advance") {
+        const pause=receive(data.frames);
+        if(worker===task) task.postMessage({type:"ack",pause});
+      } else if(data.type==="complete" && pending==="advance") {
+        pending=null;
+        complete(Number(data.targetNs));
+      } else if(data.type==="ready" && pending==="load") {
+        pending=null;
+        deliver(data.frame);
+      } else if(data.type==="error") {
+        pending=null;
+        deliver(null,data.diagnostic);
+      }
     };
     task.onerror=task.onmessageerror=()=>{
       if(worker===task) {
@@ -33,9 +42,16 @@ export function createRunner(Solver,deliver) {
     if(pending!==null) stop();
     try {
       worker??=start();
-      pending=document.revision;
+      revision=document.revision;
+      pending="load";
       worker.postMessage({type:"load",document});
     } catch {fail();}
   }
-  return {run,stop};
+  function advance(ns,events) {
+    if(!worker || pending!==null) throw Error("Worker not ready");
+    pending="advance";
+    try {worker.postMessage({type:"advance",targetNs:String(ns),events});}
+    catch {fail();}
+  }
+  return {run,advance,stop};
 }

@@ -61,3 +61,27 @@ test("CPU-01 worker orders two single steps and a RAM inspection behind each ack
     delete globalThis.self;
   }
 });
+
+test("SIM-04 pause at a batch boundary resumes on the next edge without losing a sample",async()=>{
+  const messages=[];
+  globalThis.self={postMessage:msg=>messages.push(structuredClone(msg))};
+  try {
+    await import("./worker.js?pause");
+    const post=data=>self.onmessage({data});
+    const circuit={schema:1,revision:"run",ground:"g",parts:[
+      {id:"P",type:"pulse",p:"v",n:"g",frequency:"1 kHz",high:"5",low:"0"},
+    ]};
+    post({type:"load",document:circuit});
+    post({type:"advance",targetNs:"50000000"});
+    await drain();
+    post({type:"ack",pause:true});
+    await drain();
+    assert.equal(messages.at(-1).targetNs,"16000000");
+    post({type:"advance",targetNs:"16500000"});
+    await drain();
+    assert.deepEqual(messages.at(-1).frames.map(f=>f.atNs),["16500000"]);
+    post({type:"ack"});
+    await drain();
+    assert.equal(messages.at(-1).targetNs,"16500000");
+  } finally {delete globalThis.self;}
+});

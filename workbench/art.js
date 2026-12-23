@@ -35,6 +35,8 @@ const dot = (x,y,r=4) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColo
 export function symbol(type, on=false, level="X") {
   switch (type) {
     case "dc":return path("M-64 0H-32M32 0H64") + '<circle r="32" fill="white"/>'+path("M-14 -8V8M-22 0H-6M14 -8V8");
+    case "capacitor":return path("M-64 0H-8M-8 -29V29M8 -29V29M8 0H64M-30 -17H-16M-23 -24V-10");
+    case "pulse":return path("M-64 0H-32M32 0H64")+'<circle r="32" fill="white"/>'+path("M-21 11H-12V-11H8V11H21M-48 -20V-8M-54 -14H-42");
     case "resistor":return path("M-64 0H-40L-32 -16 -16 16 0 -16 16 16 32 -16 40 0H64");
     case "switch":return path("M-64 0H-25M25 0H64")+dot(-25,0,5)+dot(25,0,5)+path(on?"M-25 0H25":"M-25 0 21 -22");
     case "led":return path("M-64 0H-19M19 0H64M19 -23V23")+

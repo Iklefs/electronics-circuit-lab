@@ -4,6 +4,8 @@ import {esc,format,potential,levelOf} from "./draw.js";
 
 const definitions = {
   dc:"두 단자 사이에 일정한 전압을 만듭니다.",
+  capacitor:"첫 단자(+)와 둘째 단자 사이의 초기 전압에서 충전이나 방전을 시작합니다.",
+  pulse:"높은 전압에서 시작해 반 주기마다 두 전압을 번갈아 출력합니다. 듀티비는 50%입니다.",
   resistor:"저항값을 높이면 같은 전압에서 흐르는 전류가 줄어듭니다.",
   switch:"회로도에서 스위치를 눌러 전류가 흐르는 길을 열거나 닫으세요.",
   led:"삼각형 끝의 막대가 음극입니다. 정격 전류는 20 mA입니다.",
@@ -26,7 +28,7 @@ export const toolButtons = tools.map(t=>t?
 export function library(filter) {
   const types=Object.keys(catalog);
   const query=filter.trim().toLowerCase();
-  return [["기본 부품",types.slice(0,6)],["논리 부품",types.slice(6)]].map(([name,list])=>{
+  return [["기본 부품",types.slice(0,8)],["논리 부품",types.slice(8)]].map(([name,list])=>{
     const items=list.filter(t=>[catalog[t].name,t,catalog[t].ref].some(s=>s.toLowerCase().includes(query)));
     return items.length?`<details open><summary>${name}${icon("down",16)}</summary><div class="tiles">
     ${items.map(t=>`<button data-add="${t}" title="${catalog[t].name} 추가">${glyph(t)}<span>${catalog[t].name}</span></button>`).join("")}
@@ -43,6 +45,8 @@ export function fields(item) {
   if (def?.unit) {
     field=`<form id="property"><label for="value">${def.field}</label>
       <div class="lab-field"><input id="value" autocomplete="off" spellcheck="false" aria-describedby="error" value="${esc(value)}"><span>${def.unit}</span></div>
+      ${Object.keys(def.voltages??{}).map(key=>`<label for="${key}">${{initial:"초기 전압",high:"높은 전압",low:"낮은 전압"}[key]}</label>
+        <div class="lab-field"><input id="${key}" autocomplete="off" spellcheck="false" aria-describedby="error" value="${esc(item[key])}"><span>V</span></div>`).join("")}
       <div id="error" role="alert"></div>
       ${type==="resistor"?`<div class="presets">${["100","330","1 k"].map(n=>`<button type="button" data-preset="${n}" class="${value===n?"chosen":""}">${n.endsWith("k")?n:n+" "}Ω</button>`).join("")}</div>`:""}
     </form>`;
@@ -55,7 +59,7 @@ export function fields(item) {
     ${field}<p class="explain">${info}</p>`;
 }
 
-export function metrics(item,frame,nets,running,problem) {
+export function metrics(item,frame,nets,running,problem,mode="실시간") {
   if(!item) return "";
   const {id,type}=item, m=frame?.parts[id];
   const unipolar = !type || ["ground","junction","probe"].includes(type);
@@ -71,14 +75,15 @@ export function metrics(item,frame,nets,running,problem) {
     } else rows.push(["전력",format(m?.watts,"W")]);
   }
   const warn = problem || (m?.overRating?"LED 정격 전류 20 mA를 초과했습니다. 저항값을 높여 보세요.":"");
-  return `<div class="measure-head">${icon("pulse",19)}<h3>측정값</h3>${frame?'<small><em></em>실시간</small>':""}</div>
+  return `<div class="measure-head">${icon("pulse",19)}<h3>측정값</h3>${frame?`<small><em></em>${mode}</small>`:""}</div>
     <dl>${rows.map(([l,x])=>`<div><dt>${l}</dt><dd>${x}</dd></div>`).join("")}</dl>
-    ${warn?`<div class="warn">${icon("warn",15)}${warn}</div>`:!running?'<p class="explain">실행을 누르면 측정값이 표시됩니다.</p>':frame&&rows[0][1]==="—"?'<p class="explain">전압을 측정할 수 없습니다. 연결과 접지를 확인하세요.</p>':""}`;
+    ${warn?`<div class="warn">${icon("warn",15)}${warn}</div>`:!running&&!frame?'<p class="explain">실행을 누르면 측정값이 표시됩니다.</p>':frame&&rows[0][1]==="—"?'<p class="explain">전압을 측정할 수 없습니다. 연결과 접지를 확인하세요.</p>':""}`;
 }
 
 export const shortcuts = `<div class="help">
   <p>부품함에서 원하는 부품을 끌어 놓거나 눌러 추가하세요. 작은 원 두 개를 차례로 누르면 배선이 연결됩니다.</p>
   <p>스위치나 논리 입력을 누르면 상태가 바뀝니다. 빈 곳을 끌어 이동하세요. 두 손가락을 벌리거나 모으면 확대·축소되고, 함께 끌면 화면이 이동합니다. 마우스 휠로도 확대할 수 있습니다.</p>
   ${[["선택 / 배선 / 이동","V · W · H"],["회전 / 복제 / 삭제","R · D · Delete"],["부품 이동","방향키"],["실행 취소 / 다시 실행","Ctrl Z · Ctrl Shift Z"],["파일 저장 / 열기","Ctrl S · Ctrl O"],["전체 보기 / 검색","F · /"],["실행·정지 / 취소","Space · Esc"]].map(([l,k])=>`<div>${l}<kbd>${k}</kbd></div>`).join("")}
+  <p>커패시터나 펄스 전원이 있으면 0 ms에서 시작합니다. 한 단계로 정해진 시간만큼 진행하고, 일시정지 후 파형이나 슬라이더에서 전압을 읽으세요. 회로 구성이나 부품값을 바꾸면 새 기록을 시작합니다.</p>
   <p>논리 부품에는 5 V 전원이 내장됩니다. 접지가 없으면 첫 직류 전원의 음극을 0 V로 둡니다.</p>
 </div>`;

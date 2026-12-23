@@ -25,7 +25,7 @@ function labels(p,lit) {
   if (type==="ground") return text(0,64,"GND","sub");
   const value=type==="led"?"LED":type==="switch"?(p.bit?"닫힘":"열림"):mono(p,def);
   if (p.rotation%2) {
-    const left=type==="dc", x=left?-50:54,align=left?"end":"start";
+    const left=type==="dc"||type==="pulse", x=left?-50:54,align=left?"end":"start";
     return text(x,value?-5:5,id,"ref",align)+(value?text(x,18,value,lit?"lit":"sub",align):"");
   }
   if (type==="switch") {

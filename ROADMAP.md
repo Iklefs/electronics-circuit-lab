@@ -23,8 +23,9 @@
 
 ## 지금 어디까지 왔나
 
-- **출발점** · [기본 작업대](workbench/main.js)에서 12종의 부품을 배선하고 직류·논리 상태를 측정한다. [단일 HTML](scripts/portable.mjs)로 오프라인 사용이 가능하다.
-- **1단계 진행 상황** · 기본 작업대에서 재시작 후 편집 이력 복원, 저장 중단과 저장 공간 부족, 다른 탭의 변경 보호, 이전 계산 응답 차단을 검증했다. [Chromium 검증 기록](VERIFICATION.md#편집-이력과-저장-중단)을 기준으로 다음 구현은 2단계 시간축과 계측이다. 실기기 검증은 계속한다.
+- **출발점** · 학술제 0.1 [기본 작업대](workbench/main.js)에서 12종의 부품을 배선하고 직류·논리 상태를 측정한다. [단일 HTML](scripts/portable.mjs)로 오프라인 사용이 가능하다.
+- **1단계 진행 상황** · 기본 작업대에서 재시작 후 편집 이력 복원, 저장 중단과 저장 공간 부족, 다른 탭의 변경 보호, 이전 계산 응답 차단을 검증했다. [Chromium 검증 기록](VERIFICATION.md#편집-이력과-저장-중단)에 실기기에서 확인할 항목을 남겼다.
+- **2단계 진행 상황** · [시간과 파형 실험](README.md#시간과-파형-실험)에서 펄스 전원과 커패시터를 추가하고 일시정지·한 단계 실행·초기화·전압 측정·기록 재생을 할 수 있다. [2단계 검증](VERIFICATION.md#시간축과-계측)에서 100 ms의 RC 전압과 60초 동안의 펄스 전환을 확인했다. 다음 구현은 3단계 대규모 작품 편집이다.
 - **엔진에서 먼저 구현한 것** · [혼합 신호 계산 모듈](simulation/README.md)은 RC, 펄스, 중첩 칩, 반복 구조, 레지스터와 메모리를 시험한다. 기본 작업대에서 이들 기능을 모두 편집하고 저장하는 경로는 아직 없다.
 
 ## 단계별로 사용자가 받는 것
@@ -48,9 +49,9 @@
 
 | 단계 · 우선순위 | 요구사항 | 구현 또는 현재 근거 | 검증 상태와 남은 시험 |
 | --- | --- | --- | --- |
-| 1–2 · 1순위 | SIM-01, SIM-02, SIM-03, SIM-04 | [전기 모델](simulation/model.js) · [기준 회로](simulation/core.test.js) · [편집기 변환](workbench/circuit.js) | 기준 회로 일부 통과. 실제 부품 측정, 브라우저 파형 재생과 기기 간 비교가 남았다. |
+| 1–2 · 1순위 | SIM-01, SIM-02, SIM-03, SIM-04 | [전기 모델](simulation/model.js) · [기준 회로](simulation/core.test.js) · [편집기 변환](workbench/circuit.js) | [T1–T4](VERIFICATION.md#시간축과-계측)에서 RC·펄스·0.5배속·1배속·2배속 재생을 확인했다. 실물 부품 측정과 기기 간 비교가 남았다. |
 | 1 · 1순위 | REL-01 | [저장과 복구](workbench/workspace.js) · [작업대](workbench/main.js) | [R1–R5 및 R9–R14](VERIFICATION.md#편집-이력과-저장-중단)에서 복구와 계산 오류를 검증했다. 저사양 실기기와 운영체제 종료, 실제 파일 선택창과 다운로드 중단 시험이 남았다. |
-| 1–3 · 1순위 | PERF-01, PERF-02, SCALE-01 | [반응 시간 측정](scripts/bench-workbench.cjs) · [대규모 엔진 시험](simulation/scale.test.js) | [P1](VERIFICATION.md)과 엔진 회귀 시험으로 일부 검증. 저사양 실기기·장시간 실행·편집기 전체 경로는 미검증이다. |
+| 1–3 · 1순위 | PERF-01, PERF-02, SCALE-01 | [반응 시간 측정](scripts/bench-workbench.cjs) · [대규모 엔진 시험](simulation/scale.test.js) | [P1](VERIFICATION.md)과 [P2](VERIFICATION.md#시간축과-계측), 엔진 회귀 시험으로 일부 검증. 저사양 실기기·장시간 실행·편집기 전체 경로는 미검증이다. |
 | 4–5 · 2순위 | UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07 | [조작](workbench/main.js) · [속성](workbench/panels.js) · [기호](workbench/draw.js) | 기본 단일 선택과 복원 일부 구현. 다중 선택·시각 접근성·개인 설정·참여자 평가는 남았다. |
 | 4–5 · 제작 | LAB-01, LAB-02, PART-01 | [혼합 칩 예제](simulation/examples/button.json) · [부품함](workbench/circuit.js) | 혼합 신호 모델과 일부 입력 구현. 칩 편집·외장·센서와 공동 관찰은 미검증이다. |
 | 6 · 학습 | CPU-01, OUT-01, OUT-02, OUT-03, OUT-04 | [누산기](simulation/examples/accumulator.json) · [순차 회로 시험](simulation/sequential.test.js) | 엔진 일부 구현. 대표작과 4종 외부 활용은 미완료다. |

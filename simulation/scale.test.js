@@ -196,3 +196,16 @@ test("SCALE-01 selected channels keep all pulse edges, including virtual address
   assert.throws(() => createSimulation(c, {observe:{nodes:["unknown"]}}), {code:"INVALID_PROBE"});
   assert.deepEqual(sim.document,c);
 });
+
+test("PERF-02 an unchanged RC step may repeat only until the next pulse or input",()=>{
+  const circuit={schema:1,revision:"steady",ground:"g",parts:[
+    rail,{id:"r",type:"resistor",p:"v",n:"mid",value:"1 kΩ"},
+    {id:"c",type:"capacitor",p:"mid",n:"g",value:"100 µF",initial:"5 V"},
+    {id:"p",type:"pulse",p:"out",n:"g",frequency:"400 Hz",high:"5 V",low:"0 V"},
+  ],events:[{id:"s",atNs:"2360000",order:0,value:"0 V"}]};
+  const sim=createSimulation(circuit);
+  const reference=createSimulation(circuit,{optimize:false});
+  assert.deepEqual(sim.advanceTo("5000000"),reference.advanceTo("5000000"));
+  assert.ok(sim.stats.reusedFrames>0);
+  assert.ok(Number(sim.current.parts.c.volts)<5);
+});

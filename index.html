@@ -23,6 +23,8 @@
       <button data-cmd="previous" id="previous" hidden><i data-icon="undo"></i><span>이전 저장본 열기<small></small><time></time></span></button>
       <hr><small>예제 열기</small>
       <button data-cmd="led"><i data-icon="bulb"></i>LED 스위치 회로</button>
+      <button data-cmd="rc"><i data-icon="pulse"></i>RC 충전</button>
+      <button data-cmd="pulse"><i data-icon="pulse"></i>펄스 전원 실험</button>
       <button data-cmd="logic"><i data-icon="chip"></i>논리 게이트 실험</button>
     </div>
     <div class="spacer"></div>
@@ -82,6 +84,34 @@
       <div id="metrics"></div>
     </aside>
   </main>
+  <section id="timeline" aria-label="실험 시간과 파형" hidden>
+    <div class="time-controls">
+      <div class="time-readout"><strong id="time">0 ms</strong><span id="rate"></span></div>
+      <button data-cmd="step">한 단계</button>
+      <select id="increment" aria-label="한 단계 간격">
+        <option>0.25 ms</option><option>1 ms</option><option>10 ms</option><option selected>50 ms</option><option>100 ms</option><option value="1000">1 s</option>
+      </select>
+      <button data-cmd="reset-time">초기화</button>
+      <button data-cmd="replay">기록 재생</button>
+      <select id="speed" aria-label="실행 및 재생 배속">
+        <option>0.5×</option><option selected>1×</option><option>2×</option>
+      </select>
+      <button data-cmd="scope" aria-expanded="true" aria-controls="scope"><i data-icon="pulse"></i>파형</button>
+    </div>
+    <div id="scope">
+      <div class="scope-label">
+        <b id="channel"></b><strong id="reading"></strong><span id="edges"></span>
+        <select id="window" aria-label="파형 표시 구간">
+          <option value="10000000">10 ms</option><option value="200000000" selected>200 ms</option>
+          <option value="1000000000">1 s</option><option value="0">전체 기록</option>
+        </select>
+      </div>
+      <div class="plot">
+        <canvas id="wave" role="img" aria-label="선택한 소자의 전압 파형"></canvas>
+        <input id="cursor" type="range" min="0" max="0" step="1" value="0" aria-label="기록에서 시점 선택">
+      </div>
+    </div>
+  </section>
   <div id="diagnostic" role="alert" hidden>
     <i data-icon="warn"></i><span></span><button data-cmd="fault"></button>
   </div>

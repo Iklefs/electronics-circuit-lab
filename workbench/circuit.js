@@ -11,6 +11,8 @@ export const catalog = {
   led:      { name:"LED", ref:"D", pins:two, value:"2", unit:"V", field:"순방향 전압", rotation:1 },
   ground:   { name:"접지", ref:"GND", pins:single },
   junction: { name:"접점", ref:"J", pins:single },
+  capacitor:{ name:"커패시터", ref:"C", pins:two, value:"100 µ", unit:"F", field:"정전 용량", rotation:1, voltages:{initial:"0"} },
+  pulse:    { name:"펄스 전원", ref:"P", pins:two, value:"10", unit:"Hz", field:"주파수", rotation:1, voltages:{high:"5",low:"0"} },
   input:    { name:"논리 입력", ref:"IN", pins:[[48,0]], bit:false },
   probe:    { name:"출력 표시", ref:"OUT", pins:[[-48,0]] },
   not:      { name:"NOT", ref:"U", pins:two },
@@ -23,7 +25,7 @@ export const grid = n => Math.round(n / 16) * 16;
 export function make(type,id,x,y,settings={}) {
   const {rotation=0,value,bit} = catalog[type];
   return {type,id,x:grid(x),y:grid(y),rotation,
-    ...(value !== undefined && {value}), ...(bit !== undefined && {bit}), ...settings};
+    ...(value !== undefined && {value}), ...(bit !== undefined && {bit}), ...catalog[type].voltages, ...settings};
 }
 
 export function pins(p) {
@@ -71,6 +73,14 @@ export const examples = {
     make("input","IN1",-208,-80,{bit:true}),make("input","IN2",-208,80),
     make("and","U1",0,0),make("probe","OUT1",208,0),
   ],[["IN1:0","U1:0"],["IN2:0","U1:1"],["U1:2","OUT1:0"]]),
+  rc: () => circuit("RC 충전", [
+    make("dc","V1",-176,0), make("resistor","R1",0,-112,{value:"1 k"}),
+    make("capacitor","C1",176,0), make("ground","GND1",-176,112),
+  ],[["V1:0","R1:0"],["R1:1","C1:0"],["C1:1","GND1:0"],["GND1:0","V1:1"]]),
+  pulse: () => circuit("펄스 전원 실험", [
+    make("pulse","P1",-160,0),make("resistor","R1",80,0,{value:"1 k",rotation:1}),
+    make("ground","GND1",-160,112),make("probe","OUT1",224,-112),
+  ],[["P1:0","R1:0"],["R1:1","GND1:0"],["GND1:0","P1:1"],["R1:0","OUT1:0"]]),
   blank: () => circuit("새 회로",[],[]),
 };
 
@@ -94,6 +104,9 @@ export function restore(data) {
     const part=make(p.type,p.id,p.x,p.y,{rotation:p.rotation});
     const def=catalog[p.type];
     if (def.unit) part.value=checkedValue(p.value,def.unit);
+    for(const key of Object.keys(def.voltages??{})) {
+      if(Object.hasOwn(p,key)) part[key]=checkedValue(p[key],"V");
+    }
     if (def.bit!==undefined) {
       if (typeof p.bit!=="boolean") throw Error("switch");
       part.bit=p.bit;
@@ -130,7 +143,7 @@ export function netlist(doc, revision) {
   for (const w of doc.wires) join(w.a,w.b);
   const grounds=doc.parts.filter(p=>p.type==="ground");
   for (const g of grounds) join("g",g.id+":0");
-  const battery=doc.parts.find(p=>p.type==="dc");
+  const battery=doc.parts.find(p=>p.type==="dc")??doc.parts.find(p=>p.type==="pulse");
   if (!grounds.length && battery) join("g",battery.id+":1");
   const nets = new Map(doc.parts.flatMap(pins).map(t=>[t.key,root(t.key)]));
   nets.set("reference",root("g"));
@@ -142,6 +155,8 @@ export function netlist(doc, revision) {
     const [p,n]=nodes;
     switch (type) {
       case "dc": case "resistor": parts.push({id,type,p,n,value:value+catalog[type].unit}); break;
+      case "capacitor": parts.push({id,type,p,n,value:value+"F",initial:part.initial+"V"}); break;
+      case "pulse": parts.push({id,type,p,n,frequency:value+"Hz",high:part.high+"V",low:part.low+"V"}); break;
       case "led": parts.push({id,type,p,n,forward:value+"V",resistance:"10 Ω",rating:"20 mA"}); break;
       case "switch": parts.push({id,type,p,n,closed:bit}); break;
       case "input": parts.push({id,type:"dc",p,n:root("g"),value:bit?"5 V":"0 V"}); break;

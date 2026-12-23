@@ -51,15 +51,14 @@ function nextTime(model, state, end) {
   return at;
 }
 
-function advanceInputs(model, state, at) {
+function advanceInputs(model, state, at, input) {
   // First integrate to the left limit with old inputs. At an edge, hold the
   // capacitor voltage fixed while settling the entire batch of new inputs.
   let trial = { ...state, at };
   if (state.storage.size && at > state.at) {
     trial = settle(model, trial, new D(at - state.at).div("1e9"));
   }
-  if (at === 0n || model.events[state.cursor]?.at === at ||
-      [...state.clocks.values()].some(c => c.at.eq(at))) {
+  if (input) {
     trial.values = new Map(state.values);
     trial.clocks = new Map(state.clocks);
     for (const [id, clock] of state.clocks) {
@@ -105,7 +104,20 @@ export function createSimulation(document, { optimize = true, observe } = {}) {
   let current;
   function commit(at) {
     try {
-      let next = advanceInputs(model, state, at);
+      const input = at === 0n || model.events[state.cursor]?.at === at ||
+        [...state.clocks.values()].some(c => c.at.eq(at));
+      // For a fixed linear network the next solve has the same right-hand
+      // side only when every capacitor retained its exact decimal voltage.
+      const regular = model.linear && !input && at - state.at === model.step;
+      if (regular && state.unchanged) {
+        state = { ...state, at };
+        current = { ...current, atNs: String(at) };
+        stats.reusedFrames++;
+        return;
+      }
+      let next = advanceInputs(model, state, at, input);
+      next.unchanged = regular && [...state.storage].every(([id, value]) =>
+        value.eq(next.storage.get(id)) && value.isNegative() === next.storage.get(id).isNegative());
       const key = model.reusable ? [...next.values.values()].join(",") : null;
       let frame;
       if (cache.has(key)) {

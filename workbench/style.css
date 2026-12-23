@@ -310,3 +310,55 @@ button,summary {touch-action:manipulation}
   .explain {margin-top:10px}
   dl>div {min-height:42px}
 }
+
+/* Transient circuits share one transport and a collapsible voltage trace. */
+#property .lab-field+label {margin-top:12px}
+#timeline {flex:none;border-top:1px solid var(--line);font-size:13px;background:var(--lab-surface)}
+.time-controls,#scope {display:flex;align-items:center;padding:6px 20px;gap:8px}
+.time-readout,.scope-label {display:flex;flex-direction:column;min-width:150px;gap:3px}
+.time-readout strong,#reading {font:600 16px var(--lab-mono);font-variant-numeric:tabular-nums}
+#rate,#edges {color:var(--lab-muted);font-size:12px}
+#timeline :is(button,select) {font:inherit;font-weight:600;color:inherit;border:1px solid var(--lab-outline);
+  border-radius:8px;padding:0 12px;height:36px;background:var(--lab-surface);white-space:nowrap}
+#timeline button:hover:not(:disabled),#timeline button[aria-expanded=true] {background:var(--lab-selection);color:var(--lab-action);border-color:currentColor}
+#timeline :disabled {opacity:.55}
+#timeline [data-cmd=scope] {margin-left:auto}
+#scope {padding-top:0;padding-bottom:8px}
+.scope-label {gap:5px;max-width:28%;overflow-wrap:anywhere}
+.scope-label select {align-self:flex-start}
+#reading {color:var(--lab-analog)}
+.plot {min-width:0;flex:1}
+#wave {display:block;width:100%;height:clamp(92px,14vh,148px);background:var(--lab-canvas);border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:crosshair}
+#cursor {display:block;accent-color:var(--lab-action);width:100%;margin:0;height:24px;cursor:pointer}
+@media (any-pointer:coarse) {
+  #timeline :is(button,select) {height:44px}
+  #cursor {height:32px}
+}
+@media (max-width:900px) {
+  .time-controls,#scope {padding-inline:10px;gap:5px}
+  .time-readout,.scope-label {min-width:120px}
+  #timeline :is(button,select) {padding:0 8px}
+}
+@media (max-width:700px) {
+  .time-controls {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .time-readout {grid-column:span 2;min-width:0;overflow-wrap:anywhere}
+  #timeline :is(button,select) {padding:0 3px;font-size:12px;gap:3px;min-width:0}
+  #timeline [data-cmd=scope] {margin-left:0}
+  .scope-label {min-width:85px;max-width:32%}
+  .scope-label strong {font-size:13px}
+  #wave {height:98px}
+  #timeline {max-height:42dvh;overflow:auto}
+}
+@media (max-height:620px) {
+  #timeline {max-height:38dvh;overflow:auto}
+}
+#property .lab-field span {white-space:nowrap}
+@media (min-width:621px) and (max-width:1100px) and (orientation:portrait) {
+  #property:has(#high) {
+    display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;
+  }
+  #property:has(#high) :is(label[for=value],.lab-field:first-of-type,#error) {grid-column:1/-1}
+  #property:has(#high) label {margin:0}
+  #property label[for=low] {grid-area:3/2}
+  #property:has(#high) .lab-field {min-width:0}
+}
