@@ -79,8 +79,13 @@ function chipSymbol(p) {
   return `<rect x="-74" y="${-h}" width="148" height="${2*h}" rx="9" fill="white"/>`+
     portPositions(p).map(([x,y],i)=>{
       const name=p.ports[i].name;
-      return `<path d="M${x} ${y}H${Math.sign(x)*74}"/>`+
-        text(Math.sign(x)*64,y+5,name.length>6?name.slice(0,5)+"…":name,"chip-label",x<0?"start":"end");
+      const chars=Array.from(name);
+      const label=chars.length>6?chars.slice(0,5).join("")+"…":name;
+      // Opposite pins can share a row. Fit wide glyphs in one half.
+      const width=Array.from(label).reduce((n,c)=>n+(c.charCodeAt(0)>127?13:8),0);
+      return `<g><title>${esc(name)}</title><path d="M${x} ${y}H${Math.sign(x)*74}"/>
+        <text x="${Math.sign(x)*64}" y="${y+5}" class="chip-label" text-anchor="${x<0?"start":"end"}"
+          ${width>60?'textLength="60" lengthAdjust="spacingAndGlyphs"':""}>${esc(label)}</text></g>`;
     }).join("");
 }
 export const toneLabel=level=>level==="1"?"울림":level==="0"?"꺼짐":"X";
@@ -102,7 +107,7 @@ function body(p,selected,reading,v) {
   const def=catalog[type];
   const h=def?.leads?deviceHeight(def)+4:type==="chip"?chipHeight(p)+5:small?22:type==="resistor"||type==="switch"?32:46, w=type==="chip" || def?.leads?82:small?22:ground?34:76;
   const button=p.bit!==undefined;
-  return `<g data-part="${id}" ${type==="button"?`data-hold="${id}" aria-pressed="${p.bit}"`:""} class="part${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}${p.caption?" "+esc(p.caption):""}" tabindex="0">
+  return `<g data-part="${id}" ${type==="button"?`data-hold="${id}" aria-pressed="${p.bit}"`:""} class="part${def?.pinRole?" io":""}${selected?" selected":""}${on?" glowing":""}${button?" interactive":""}" transform="translate(${x} ${y})" role="button" aria-label="${esc(p.name??catalog[type]?.name)} ${id}${p.caption?" "+esc(p.caption):""}" tabindex="0">
     <g transform="rotate(${rotation*90})">
       <rect class="hit" x="${-w}" y="${ground?-10:-h}" width="${w*2}" height="${ground?64:h*2}" rx="9"/>
       ${on?`<circle r="70" fill="url(#halo)" opacity="${Math.min(1,.28+Number(reading.relativeLight)*1.65)}"/>`:""}

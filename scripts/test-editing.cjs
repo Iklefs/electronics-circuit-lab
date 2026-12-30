@@ -126,6 +126,9 @@ async function test() {
 
     await page.setViewportSize({width:768,height:1024});
     await example("logic");await running();
+    await part("IN2").locator(".ref").tap();
+    await select(["IN2"]);
+    assert.equal(await part("IN2").locator(".symbol text").textContent(),"0");
     await part("U1").tap();
     await page.tap("#tools [data-cmd=multi]");
     await part("OUT1").tap();
@@ -172,8 +175,50 @@ async function test() {
     await key("?");await page.fill("#command-query","회로에서 찾기");await key("Enter");
     await page.locator("#locate").waitFor();
     await key("Escape");
-    assert.deepEqual(errors,[]);
     console.log("E6 PASS box selection, cut, preview cancellation, repeat spacing and command search");
+
+    await example("logic");await running();
+    for(const [id,label] of [["IN1","시작"],["IN2","B"],["OUT1","결과 <1>"]]) {
+      await part(id).locator(".ref").click();
+      await select([id]);
+      await page.getByLabel("핀 이름",{exact:true}).fill(label);
+      await key("Enter");
+      assert.equal(await part(id).locator(".ref").textContent(),id+" · "+label);
+    }
+    await screen("names");
+    await click("IN1",true);await click("IN2",true);await click("U1",true);
+    await select(["IN1","IN2","U1","OUT1"]);
+    await key("g");
+    await page.fill("#chip-name","논리 칩");
+    const pinNames=()=>page.locator(".port-row .lab-field").evaluateAll(inputs=>inputs.map(el=>el.value));
+    assert.deepEqual(await pinNames(),["시작","B","결과 <1>"]);
+    await screen("named-ports");
+    await page.locator(".port-row .lab-field").first().fill("수정");
+    await page.selectOption("[data-io=IN2]","inside");
+    assert.deepEqual(await pinNames(),["수정","결과 <1>"]);
+    await page.locator(".port-row .lab-field").first().fill("시작");
+    await page.selectOption("[data-io=IN2]","outside");
+    assert.deepEqual(await pinNames(),["시작","IN","결과 <1>"]);
+    await page.selectOption("[data-io=IN2]","pin");
+    await page.locator(".port-row .lab-field").nth(1).fill("시작");
+    await page.click("#content [value=ok]");
+    assert.match(await page.innerText("#package-error"),/서로 다른/);
+    await page.locator(".port-row .lab-field").nth(1).fill("B");
+    await confirm();await select(["U2"]);
+    const folded=await download();
+    assert.deepEqual(folded.parts.filter(p=>p.type==="input").map(p=>p.bit),[true,false]);
+    assert.deepEqual(folded.groups[0].members,["U1"]);
+    assert.deepEqual(folded.groups[0].ports.map(p=>[p.name,p.role]),[["시작","입력"],["B","입력"],["결과 <1>","출력"]]);
+    await screen("named-chip");
+    await saved();await page.reload();await running();
+    assert.equal(await part("IN1").locator(".ref").textContent(),"IN1 · 시작");
+    assert.match(await page.innerText("#metrics"),/결과 <1>/);
+    await click("IN2");await running();
+    assert.equal(await part("OUT1").locator(".symbol text").textContent(),"1");
+    await click("U2");await cmd("unpack");await part("U1").waitFor();
+    assert.equal(await part("OUT1").locator(".ref").textContent(),"OUT1 · 결과 <1>");
+    console.log("E7 PASS logic I/O selection, tags, port options, validation, reload and unfold");
+    assert.deepEqual(errors,[]);
   } catch(error) {
     console.error((await page.innerText("body")).slice(0,700));
     throw error;

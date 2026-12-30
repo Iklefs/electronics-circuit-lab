@@ -75,6 +75,9 @@ label {display:block;font-size:13px;font-weight:600;margin-bottom:9px}
 .presets button {height:32px;flex:1;font-size:12px;font-weight:500;border-radius:6px;border:1px solid var(--line);color:#495b73;white-space:nowrap}
 .presets .chosen {border-color:#aac1ff;background:#eff5ff;color:var(--blue)}
 .explain {font-size:13px;line-height:1.65;color:#5a697e;margin-top:16px}
+.io-caption {margin:16px 0 5px}
+.io-caption input {margin-top:6px}
+.io-help {font-size:12px;color:var(--lab-muted)}
 #metrics {border-top:1px solid var(--line)}
 #metrics:empty {display:none}
 .measure-head {gap:7px;margin-bottom:14px}
@@ -134,6 +137,8 @@ dd {font:600 16px/1.5 var(--lab-mono);letter-spacing:-.02em}
 .wire.selected .line {stroke:var(--blue)}
 .part {color:#243c57;cursor:move}
 .part.interactive {cursor:pointer}
+.part.io .ref {cursor:pointer}
+.part.io .ref:hover {text-decoration:underline}
 .hit {stroke:none;fill:transparent}
 .part:hover .hit {fill:#e7eef9;fill-opacity:.8}
 .part.selected {color:var(--blue)}
@@ -419,6 +424,9 @@ dialog:has(#command-list,#face-list,.offsets) {width:min(94%,420px)}
 .choices label {display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px;cursor:pointer;margin:0;min-height:42px;overflow-wrap:anywhere}
 .choices label:has(:checked) {background:var(--lab-selection);color:var(--blue);border-color:#aac1ff}
 .choices input,#use-keys {width:17px;height:17px;accent-color:var(--blue)}
+#chip-io {max-height:24dvh;overflow:auto;margin:6px 0}
+#chip-io label {display:grid;grid-template-columns:1fr 116px;align-items:center;gap:8px;margin:0;overflow-wrap:anywhere}
+#content #io-note {color:var(--lab-muted)}
 #package-summary {font-size:13px;font-weight:600;padding:8px 0;overflow-wrap:anywhere}
 #port-list {max-height:32dvh;overflow:auto}
 .port-row {display:grid;grid-template-columns:1fr 1fr 1fr 38px;align-items:center;gap:6px}

@@ -39,22 +39,56 @@ export function bulkPatch(form,parts) {
 
 export function packageDialog(modal,doc,items,apply) {
   const outside=[...faceTypes,"ground","dc","pulse"];
-  const defaultInside=items.some(p=>!outside.includes(p.type));
+  const io=items.filter(p=>catalog[p.type]?.pinRole);
+  const parts=items.filter(p=>!catalog[p.type]?.pinRole);
+  const defaultInside=parts.some(p=>!outside.includes(p.type));
   modal("칩으로 묶기",`<label>칩 이름<input class="lab-field" id="chip-name" value="새 칩" required></label>
-    <p>칩에 넣을 부품을 선택하세요. 체크를 해제하면 바깥 회로에 남습니다.</p>
-    <div id="chip-members" class="choices">${items.map(p=>`<label><input type="checkbox" value="${p.id}" ${!defaultInside||!outside.includes(p.type)?"checked":""}>${nameOf(p)}</label>`).join("")}</div>
+    ${parts.length?"<p>칩에 넣을 부품을 선택하세요. 체크를 해제하면 바깥 회로에 남습니다.</p>":""}
+    <div id="chip-members" class="choices">${parts.map(p=>`<label><input type="checkbox" value="${p.id}" ${!defaultInside||!outside.includes(p.type)?"checked":""}>${nameOf(p)}</label>`).join("")}</div>
+    ${io.length?`<h3>논리 입출력</h3>
+      <p>핀으로 쓰면 부품은 바깥에 남고 연결된 핀에 이름이 붙습니다.</p>
+      <div id="chip-io">${io.map(p=>`<label>${nameOf(p)}
+        <select data-io="${p.id}">
+          <option value="pin">${catalog[p.type].pinRole} 핀</option>
+          <option value="inside" ${parts.length?"":"selected"}>칩 내부</option>
+          <option value="outside">외부 부품</option>
+        </select></label>`).join("")}</div>
+      <p id="io-note" role="status"></p>`:""}
     <div id="package-summary"></div><div id="port-list"></div>
     <div id="package-error" role="alert"></div>${primary("칩으로 묶기")}`,()=>apply(result));
   let result,ids,ports;
   const list=$("#port-list");
+  const choices=Array.from(document.querySelectorAll("#chip-io select"));
+  // Regenerate suggestions as membership changes, retaining manual edits
+  // only for the same physical terminal.
+  const edits=new Map();
+  list.oninput=e=>{
+    const row=e.target.closest(".port-row");
+    const {pin}=ports[row.dataset.index];
+    const key=e.target.type==="checkbox"?"checked":e.target.matches("select")?"role":"name";
+    if(!edits.has(pin)) edits.set(pin,{});
+    edits.get(pin)[key]=key==="checked"?e.target.checked:e.target.value;
+  };
   function refresh() {
     ids=Array.from($("#chip-members").querySelectorAll(":checked"),el=>el.value);
-    const suggestion=preview(doc,ids);
-    ports=suggestion.ports;
-    const rest=project(doc).parts.filter(p=>!ids.includes(p.id));
+    const markers=[];
+    choices.forEach((field,i)=>{
+      if(field.value==="inside") ids.push(io[i].id);
+      if(field.value==="pin") markers.push(io[i]);
+    });
+    const suggestion=preview(doc,ids,markers);
+    ports=suggestion.ports.map(port=>({...port,...edits.get(port.pin)}));
+    if(io.length) {
+      const mapped=new Set(ports.flatMap(port=>port.sources??[]));
+      const missing=markers.filter(p=>!mapped.has(p.id)).map(p=>p.id);
+      $("#io-note").textContent=missing.length?`다음 부품은 칩 내부와 연결되지 않아 핀이 생기지 않습니다. ${missing.join(", ")}`:
+        ports.some(p=>p.sources?.length>1)?"같은 배선에 연결된 입출력은 핀 하나를 공유합니다. 아래에서 이름을 확인하세요.":"";
+    }
+    const inside=new Set(ids);
+    const rest=project(doc).parts.filter(p=>!inside.has(p.id));
     $("#package-summary").textContent=`${suggestion.kind} · 내부 ${ids.length}개 · 외부 ${rest.length}개 ${rest.slice(0,8).map(p=>p.id).join(" ")}`;
     list.innerHTML=ports.map((port,i)=>`<div class="port-row" data-index="${i}">
-      <label><input type="checkbox" ${port.required?"disabled":""} checked>${esc(port.pin)}</label>
+      <label><input type="checkbox" ${port.required?"disabled checked":port.checked===false?"":"checked"}>${port.sources?esc(port.sources.join(", "))+" → ":""}${esc(port.pin)}</label>
       <input class="lab-field" aria-label="${port.pin} 핀 이름" value="${esc(port.name)}">
       <select aria-label="${port.pin} 역할">${roles.map(role=>`<option ${role===port.role?"selected":""}>${role}</option>`).join("")}</select>
       <button type="button" title="한 칸 위로">↑</button></div>`).join("");
@@ -64,7 +98,9 @@ export function packageDialog(modal,doc,items,apply) {
     const row=e.target.closest(".port-row");
     if(row && e.target.closest("button") && row.previousElementSibling) list.insertBefore(row,row.previousElementSibling);
   };
-  $("#chip-members").onchange=refresh;refresh();
+  $("#chip-members").onchange=refresh;
+  if(io.length) $("#chip-io").onchange=refresh;
+  refresh();
   $("#content [value=ok]").onclick=e=>{
     const ordered=Array.from(list.children).filter(row=>row.querySelector("input").checked).map(row=>({
       ...ports[row.dataset.index],name:row.querySelector(".lab-field").value.trim(),role:row.querySelector("select").value,

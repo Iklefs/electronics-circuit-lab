@@ -129,3 +129,52 @@ test("LAB-02 outer face and embedded switches survive reuse without coupling the
   both.face.push("R2");
   assert.throws(()=>round(both));
 });
+
+test("LAB-02 selected logic terminals name the connected chip pins and stay outside copies",()=>{
+  const doc=examples.logic();
+  const io=doc.parts.filter(p=>p.type!=="and");
+  io[0].caption=" 시작 ";io[1].caption="B";io[2].caption="결과 <1>";
+  doc.wires.reverse();
+  const initial=run(doc);
+  const {ports}=preview(doc,["U1"],io);
+  const chip=packageParts(doc,["U1"],"조건",ports);
+  assert.deepEqual(chip.ports,[
+    {pin:"U1:1",name:"B",role:"입력"},
+    {pin:"U1:0",name:"시작",role:"입력"},
+    {pin:"U1:2",name:"결과 <1>",role:"출력"},
+  ]);
+  assert.deepEqual(run(round(doc)),initial);
+  assert.deepEqual(round(extract(doc,[chip.id])).parts.map(p=>p.type),["and"]);
+  assert.deepEqual(round(doc).groups[0].ports,chip.ports);
+  unpack(doc,chip.id);
+  assert.equal(round(doc).parts.at(-1).caption,"결과 <1>");
+  assert.equal(preview(doc,["U1"]).ports.find(p=>p.pin==="U1:0").name,"IN2");
+});
+
+test("LAB-02 I/O tags follow branches, preserve automatic names and ignore disconnected markers",()=>{
+  const doc=examples.logic();
+  doc.parts[0].caption="IN2";
+  doc.parts[1].caption="  ";
+  const branch=make("junction","J1",-112,-80);
+  const extra=make("probe","OUT2",192,112,{caption:"미연결"});
+  doc.parts.push(branch,extra);
+  doc.wires[0].a="J1:0";
+  doc.wires.push({id:"W4",a:"IN1:0",b:"J1:0"});
+  const {ports}=preview(doc,["U1"],[doc.parts[0],doc.parts[1],extra]);
+  assert.deepEqual(ports.map(p=>p.name),["IN2","IN","OUT"]);
+  doc.parts[0].caption="IN";
+  assert.deepEqual(preview(doc,["U1"],[doc.parts[0]]).ports.map(p=>p.name),["IN","IN2","OUT"]);
+  doc.wires[1].a="J1:0";
+  const shared=preview(doc,["U1"],[doc.parts[0]]).ports;
+  assert.equal(shared.length,2);
+  assert.deepEqual(shared[0].taps,["U1:0","U1:1"]);
+  assert.equal(shared[0].name,"IN");
+});
+
+test("LAB-02 selected input and output define direction on a passive chip",()=>{
+  const doc=examples.logic();
+  doc.parts[2]=make("resistor","R1",0,0);
+  doc.wires=[{id:"W1",a:"OUT1:0",b:"R1:1"},{id:"W2",a:"R1:0",b:"IN1:0"}];
+  const {ports}=preview(doc,["R1"],[doc.parts[0],doc.parts[3]]);
+  assert.deepEqual(ports.map(p=>[p.pin,p.role]),[["R1:0","입력"],["R1:1","출력"]]);
+});

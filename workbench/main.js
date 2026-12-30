@@ -528,11 +528,11 @@ function setBit(part,bit) {
   }
   change(()=>{part.bit=bit;clock.input(part);},false);
 }
-function activate(id) {
+function activate(id,selectOnly=false) {
   if(mode==="multi" && currentSheet().parts.some(p=>p.id===id)) return toggle(id);
   select([id]);
   const p=selection();
-  if(p?.bit!==undefined) setBit(p,!p.bit);
+  if(!selectOnly && p?.bit!==undefined) setBit(p,!p.bit);
   else paint();
 }
 function topologyNotice() {notice("배선이나 구성을 바꾸려면 돌아가서 칩을 풀어 주세요.");}
@@ -803,6 +803,9 @@ $("#fields").addEventListener("pointerdown",e=>{
   if (e.target.closest("[data-preset]")) e.preventDefault();
 });
 $("#fields").addEventListener("keydown",e=>{
+  if(e.key==="Enter" && !e.isComposing && e.target.id==="caption") {
+    e.preventDefault();e.target.blur();
+  }
   if(e.key==="Enter" && !e.isComposing && e.target.matches("#property input")) {
     e.preventDefault();editValue(e.target);
   }
@@ -840,11 +843,14 @@ $("#fields").addEventListener("submit",e=>{
 $("#fields").addEventListener("change",e=>{
   if(e.target.matches("#chip-signal,#device-pin")) return readings();
   const part=selection(),field=e.target;
-  if(field.id==="caption") return change(()=>{
+  if(field.id==="caption") {
     const label=field.value.trim();
-    if(label) part.caption=label;
-    else delete part.caption;
-  },false);
+    if(label===(part.caption??"")) {field.value=label;return;}
+    return change(()=>{
+      if(label) part.caption=label;
+      else delete part.caption;
+    },false);
+  }
   if(field.id==="gate-model") return change(()=>{part.type=field.value;});
   if(field.id==="seed") return change(()=>{part.seed=Number(field.value);});
   if(field.dataset.word!==undefined) {
@@ -1084,6 +1090,7 @@ board.onpointerdown=e=>{
       contacts.press(e.pointerId,part);
     }
     pointer.hit=part;
+    pointer.selectOnly=!!e.target.closest(".io") && !e.target.closest(".symbol");
     pointer.ids=ids();
     pointer.dx=pointer.dy=0;
   } else if(wire) {
@@ -1160,7 +1167,7 @@ window.addEventListener("pointerup",e=>{
     if(d.moved) {
       if(spacing?.ids===d.ids.join()) {spacing.dx+=d.dx;spacing.dy+=d.dy;}
       commit(d.before,false);
-    } else activate(d.hit);
+    } else activate(d.hit,d.selectOnly);
   }
   if(d.action==="pan" && !d.moved) {
     if(d.overview) {camera={...world(e),k:1};autoFit=false;view();}
@@ -1179,6 +1186,7 @@ window.addEventListener("keydown",e=>{
   if(e.key==="Escape") {
     contacts.releaseAll();
     if(e.target.matches("#property input")) {e.target.value=selection()[e.target.id];paint();}
+    if(e.target.id==="caption") e.target.value=selection().caption??"";
     if(e.target===$("#search")) {e.target.value="";$("#catalog").innerHTML=library("");refreshShelf();}
     menu(false);main.dataset.panel="";mode="select";cancelPointer();board.focus();return;
   }
@@ -1189,7 +1197,7 @@ window.addEventListener("keydown",e=>{
   if(e.target.matches("input,textarea,select")) {
     if((e.ctrlKey||e.metaKey) && (k==="s"||k==="o")) {
       e.preventDefault();
-      if(e.target.matches("#property input")) {
+      if(e.target.matches("#property input,#caption")) {
         e.target.blur();
         if(e.target.getAttribute("aria-invalid")==="true") return;
       }

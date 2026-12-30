@@ -95,7 +95,7 @@ function kind(parts) {
 
 // Suggest one port per electrical node. Unwired terminals are also offered
 // so an isolated gate can be packaged before the surrounding circuit exists.
-export function preview(doc,ids) {
+export function preview(doc,ids,markers=[]) {
   const set=descendants(doc,ids);
   const parts=doc.parts.filter(p=>set.has(p.id));
   const {root}=connectivity(doc.wires),used=new Set(),boundary=new Map(),rolesByNet=new Map();
@@ -126,15 +126,34 @@ export function preview(doc,ids) {
       }
     }
   }
-  const counts=new Map();
+  // External input sources and probes label the whole net, even through
+  // junctions. Keep them out of the reusable circuit and its saved ports.
+  const byNet=new Map();
+  for(const p of markers) {
+    const node=root(p.id+":0");
+    if(!catalog[p.type]?.pinRole || set.has(p.id) || !boundary.has(node)) continue;
+    if(!byNet.has(node)) byNet.set(node,[]);
+    byNet.get(node).push(p);
+  }
   const ports=Array.from(boundary,([node,taps])=>{
-    const role=rolesByNet.get(node)??"양방향";
-    const base=({입력:"IN",출력:"OUT",양방향:"IO",전원:"VCC",접지:"GND"})[role];
-    const n=(counts.get(base)??0)+1;
-    counts.set(base,n);
+    const candidates=byNet.get(node)??[];
+    const source=candidates.find(p=>p.caption?.trim())??candidates[0];
+    const role=source?catalog[source.type].pinRole:rolesByNet.get(node)??"양방향";
     const pin=taps.values().next().value;
-    return {pin,name:n===1?base:base+n,role,taps:[...taps],required:used.has(pin)};
+    return {pin,name:source?.caption?.trim(),role,taps:[...taps],required:used.has(pin),
+      ...(source && {sources:candidates.map(p=>p.id)})};
   });
+  const reserved=new Set(ports.map(p=>p.name)),counts=new Map();
+  for(const port of ports) {
+    if(port.name) continue;
+    const base=({입력:"IN",출력:"OUT",양방향:"IO",전원:"VCC",접지:"GND"})[port.role];
+    let n=counts.get(base)??0;
+    do {port.name=++n===1?base:base+n;} while(reserved.has(port.name));
+    counts.set(base,n);
+  }
+  if(byNet.size && ports.every(p=>p.role==="입력" || p.role==="출력")) {
+    ports.sort((a,b)=>Number(a.role==="출력")-Number(b.role==="출력"));
+  }
   return {kind:kind(parts),ports};
 }
 

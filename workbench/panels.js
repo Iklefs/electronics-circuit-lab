@@ -25,7 +25,7 @@ const definitions = {
   ground:"모든 접지는 같은 0 V 기준점으로 연결됩니다.",
   junction:"한 접점에 여러 배선을 연결해 회로를 분기할 수 있습니다.",
   repeat:"입력 하나를 공유합니다. 선택한 위치의 출력을 아래에서 측정하세요.",
-  input:"숫자를 눌러 0 V와 5 V 사이에서 전환하세요.",
+  input:"부품 이름을 누르면 선택하고, 숫자를 누르면 0 V와 5 V 사이에서 전환합니다.",
   probe:"접지 기준으로 1.5 V 이하는 0, 3.5 V 이상은 1입니다. X는 판정할 수 없는 상태입니다.",
   and:"두 입력이 모두 1이면 1을 출력합니다.", or:"두 입력 중 하나라도 1이면 1을 출력합니다.",
   xor:"두 입력이 서로 다르면 1을 출력합니다.",not:"0을 입력하면 1, 1을 입력하면 0을 출력합니다.",
@@ -97,7 +97,10 @@ export function fields(item,position,related=[],explain=false) {
   return `<div class="identity"><div>${def?glyph(type):icon("wire")}</div>
     <b>${esc(def?.name??"배선")}</b><span>${id}</span></div>
     ${field}
-    ${def?.leads || ["button","led","and","or","xor"].includes(type)?
+    ${def?.pinRole?
+      `<label class="io-caption">핀 이름<input id="caption" class="lab-field" maxlength="16" placeholder="${type==="input"?"A, CLK 등":"합계, OUT 등"}" value="${esc(item.caption??"")}"></label>
+      <p class="io-help">회로와 함께 선택해 칩으로 묶으면 이 이름을 씁니다.</p>`:
+      def?.leads || ["button","led","and","or","xor"].includes(type)?
       `<label>표시 이름<input id="caption" class="lab-field" maxlength="16" placeholder="${id}" value="${esc(item.caption??"")}"></label>`:""}
     <p class="explain">${info}</p>`;
 }
